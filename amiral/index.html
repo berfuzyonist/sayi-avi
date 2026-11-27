@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Amiral Battı</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.score{display:flex;justify-content:center;gap:14px;margin:-4px 0 10px;font-weight:700;font-size:15px}
+.sect{display:flex;justify-content:space-between;align-items:baseline;margin:4px 2px 6px;font-size:14px;font-weight:700}
+.sect small{font-weight:500;color:var(--mute);font-size:12px}
+.sea{position:relative;border-radius:14px;padding:6px;background:linear-gradient(180deg,#14284a,#101a36);border:1px solid #2b4677;
+  box-shadow:inset 0 0 30px #0007,0 10px 26px #0005;user-select:none;-webkit-user-select:none}
+.bd{display:grid;gap:2px}
+.lb{font-size:10px;color:#7f95c4;display:flex;align-items:center;justify-content:center;font-weight:700}
+.c{position:relative;aspect-ratio:1;border-radius:5px;background:#5fb8ff14;border:1px solid #5fb8ff1f;display:flex;align-items:center;justify-content:center;
+  font-size:15px;line-height:1;transition:background .2s,transform .1s}
+.small .c{border-radius:3px;font-size:9px}
+.c.tap{cursor:pointer}
+.c.tap:active{transform:scale(.88);background:#ff6f9144}
+.mine .c.tap{background:#5fb8ff24}
+.c.sh{background:linear-gradient(180deg,#a9b8d8,#6a7ba3);border-color:#c8d4ee55}
+.c.sh.hd{border-radius:5px 5px 5px 5px}
+.c.sh.e0.h{border-radius:50% 4px 4px 50%} .c.sh.e1.h{border-radius:4px 50% 50% 4px}
+.c.sh.e0.v{border-radius:50% 50% 4px 4px} .c.sh.e1.v{border-radius:4px 4px 50% 50%}
+.c.sh.sel{background:linear-gradient(180deg,#ffd6a0,#ff9f6b);border-color:#fff8}
+.c.mis::after{content:"";width:28%;height:28%;border-radius:50%;background:#cfe6ff;opacity:.75}
+.c.near::after{content:"";width:16%;height:16%;border-radius:50%;background:#cfe6ff;opacity:.28}
+.c.hit{background:radial-gradient(circle,#ffb86b 0%,#ff6f91 60%,#b8355a 100%);border-color:#ffb86b88}
+.c.hit::after{content:"✸";color:#fff6;font-size:1em}
+.c.sh.hit{background:radial-gradient(circle,#ffb86b 0%,#ff6f91 55%,#6a7ba3 100%)}
+.c.snk{background:linear-gradient(180deg,#6b2a45,#3d1630)!important;border-color:#ff6f9177}
+.c.snk::after{content:"✕";color:#ff9fb6;font-weight:900;font-size:1em}
+.c.rev{background:#a9b8d855;border:1px dashed #c8d4ee99}
+.c.aim{animation:aim .8s infinite;background:#ffd16655}
+@keyframes aim{50%{box-shadow:0 0 0 3px #ffd166aa inset}}
+.c.last{box-shadow:0 0 0 2px #fff9}
+.c.boom{animation:boom .55s ease-out;z-index:2}
+@keyframes boom{0%{transform:scale(.4);filter:brightness(3)}45%{transform:scale(1.45);filter:brightness(1.8)}100%{transform:scale(1)}}
+.c.boom::before{content:"";position:absolute;inset:-60%;border-radius:50%;background:radial-gradient(circle,#ffd166 0%,#ff6f9188 40%,transparent 70%);animation:flash .6s ease-out forwards;pointer-events:none}
+@keyframes flash{0%{transform:scale(.2);opacity:1}100%{transform:scale(1.4);opacity:0}}
+.c.splash::before{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid #cfe6ff;animation:ring .7s ease-out forwards;pointer-events:none}
+@keyframes ring{0%{transform:scale(.2);opacity:1}100%{transform:scale(2.4);opacity:0}}
+.sea.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+.fx{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);z-index:5;pointer-events:none;font-weight:900;font-size:26px;white-space:nowrap;
+  text-shadow:0 3px 14px #000c;animation:fx 1.5s ease-out forwards}
+@keyframes fx{0%{transform:translate(-50%,-50%) scale(.4);opacity:0}15%{transform:translate(-50%,-50%) scale(1.15);opacity:1}30%{transform:translate(-50%,-50%) scale(1)}75%{opacity:1}100%{transform:translate(-50%,-110%);opacity:0}}
+.small .fx{font-size:17px}
+.ships{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px;justify-content:center}
+.chip{display:flex;align-items:center;gap:6px;padding:6px 9px;border-radius:11px;background:#0003;border:1px solid var(--line);font-size:12px;font-weight:700;color:var(--text)}
+.chip .bl{display:flex;gap:2px}.chip .bl i{width:8px;height:8px;border-radius:2px;background:#a9b8d8}
+.chip.dead{opacity:.55;text-decoration:line-through;color:var(--acc)}.chip.dead .bl i{background:var(--acc)}
+.pal .chip{cursor:pointer;padding:9px 10px;font-size:13px}
+.pal .chip.on{border-color:var(--acc2);background:#ffb86b22;box-shadow:0 0 0 2px #ffb86b55}
+.pal .chip.done{opacity:.5}
+.pal .chip.done::after{content:"✓";color:var(--ok)}
+.tools{display:flex;gap:8px;margin-top:10px}.tools .btn{margin:0;flex:1;padding:12px 6px;font-size:15px}
+.hint{text-align:center;color:var(--mute);font-size:13px;margin:8px 0 0}
+.mini2{display:flex;gap:12px;align-items:flex-start;margin-top:12px}
+.mini2 .sea{flex:0 0 52%;padding:4px}
+.mini2 .info{flex:1;font-size:13px;color:var(--mute)}
+.mini2 .info b{color:var(--text)}
+.log{margin-top:6px;line-height:1.5}
+.opp{display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;color:var(--mute);margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const FLEETS = {
+  10: [[5,"Amiral"],[4,"Kruvazör"],[3,"Muhrip"],[3,"Denizaltı"],[2,"Hücumbot"]],
+  8:  [[4,"Amiral"],[3,"Kruvazör"],[3,"Denizaltı"],[2,"Hücumbot"]]
+};
+const COLS = "ABCDEFGHIJ";
+const other = r => r==="host" ? "guest" : "host";
+const clone = o => JSON.parse(JSON.stringify(o));
+const setCh = (s,i,ch) => s.slice(0,i)+ch+s.slice(i+1);
+
+/* ---------- geometry ---------- */
+function around(n, i){ const r=Math.floor(i/n), c=i%n, out=[];
+  for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){ const rr=r+dr, cc=c+dc; if(rr>=0&&rr<n&&cc>=0&&cc<n) out.push(rr*n+cc); } return out; }
+function cellsAt(n, i, len, vert){ let r=Math.floor(i/n), c=i%n;
+  if(vert) r=Math.min(r, n-len); else c=Math.min(c, n-len);
+  const out=[]; for(let k=0;k<len;k++) out.push(vert ? (r+k)*n+c : r*n+c+k); return out; }
+// ships: array indexed by ship number -> {c:[cells], v:bool} or null. Ships may not overlap or touch (even diagonally).
+function fits(n, ships, cells, skip){
+  const block=new Set();
+  ships.forEach((s,k)=>{ if(s && k!==skip) s.c.forEach(i=>around(n,i).forEach(j=>block.add(j))); });
+  return cells.every(i=>!block.has(i));
+}
+function randomFleet(n, fleet){
+  for(let t=0;t<500;t++){
+    const ships=fleet.map(()=>null); let ok=true;
+    for(let k=0;k<fleet.length && ok;k++){
+      ok=false;
+      for(let u=0;u<200;u++){ const v=Math.random()<.5, i=Math.floor(Math.random()*n*n), c=cellsAt(n,i,fleet[k][0],v);
+        if(fits(n,ships,c)){ ships[k]={c,v}; ok=true; break; } }
+    }
+    if(ok) return ships;
+  }
+  return null;
+}
+// Answer a shot at cell i from the owner's secret layout, given the shooter's shots string so far.
+function answer(ships, shots, i){
+  for(let k=0;k<ships.length;k++){ const s=ships[k]; if(!s || !s.c.includes(i)) continue;
+    const sunk=s.c.every(j=>j===i || shots[j]==="x");
+    return sunk ? {r:"s", k, c:s.c.slice()} : {r:"x"};
+  }
+  return {r:"o"};
+}
+function compact(ships){ return ships.map(s=>s ? s.c : null); }
+
+/* ---------- local (per phone) UI state ---------- */
+let RR=null;
+const ui = { round:-1, draft:null, sel:0, vert:false, skel:null, lastSeq:-1, ansId:null, ansAt:0, askAt:0, revAt:0, wasConn:false, pendSeen:null };
+function myShips(R){ return R.store.get("fleet", null); }
+function resetUi(R){
+  ui.round=R.round; ui.skel=null; ui.lastSeq=-1; ui.ansId=null; ui.ansAt=0; ui.askAt=0; ui.revAt=0; ui.pendSeen=null;
+  ui.draft=R.store.get("draft", null); ui.sel=0; ui.vert=false;
+}
+
+/* ---------- host logic ---------- */
+function applyShot(R, g, by, i, a){
+  const fleet=FLEETS[g.n];
+  g.s[by]=setCh(g.s[by], i, a.r==="o" ? "o" : "x");
+  if(a.r==="s"){ g.sk[by].push([a.k].concat(a.c)); a.c.forEach(j=>g.s[by]=setCh(g.s[by], j, "x")); }
+  g.seq++; g.last={by, i, r:a.r, k:a.r==="s"?a.k:-1};
+  g.pend=null;
+  if(g.sk[by].length>=fleet.length){
+    g.win=by; g.score[by]++;
+    g.rv.host=compact(R.store.get("fleet", [])); // host reveals its own fleet at the end
+    R.setState(g);
+    R.end({ winner:by, text:"Skor: "+R.nameOf("host")+" "+g.score.host+" – "+g.score.guest+" "+R.nameOf("guest") });
+    return;
+  }
+  if(a.r==="o" || !g.ex) g.turn=other(by);
+  R.setState(g);
+}
+function validAnswer(g, by, i, a){
+  if(!a || !"oxs".includes(a.r)) return false;
+  if(a.r!=="s") return true;
+  const fleet=FLEETS[g.n];
+  if(!Number.isInteger(a.k) || a.k<0 || a.k>=fleet.length || g.sk[by].some(x=>x[0]===a.k)) return false;
+  if(!Array.isArray(a.c) || a.c.length!==fleet[a.k][0] || !a.c.includes(i)) return false;
+  return a.c.every(j=>Number.isInteger(j) && j>=0 && j<g.n*g.n && (j===i || g.s[by][j]==="x"));
+}
+function sendAsk(R){ const g=R.state; if(!g || !g.pend || g.pend.by!=="host") return; ui.askAt=Date.now(); R.send({t:"ask", id:g.pend.id, i:g.pend.i}); }
+
+/* ---------- guest answering ---------- */
+function guestAnswer(R, id, i){
+  const g=R.state, ships=myShips(R); if(!g || !ships) return;
+  if(!g.pend || g.pend.id!==id || g.pend.by!=="host") return;
+  const a=answer(ships, g.s.host, i);
+  ui.ansId=id; ui.ansAt=Date.now();
+  R.send(Object.assign({t:"ans", id, i}, a));
+}
+
+setInterval(()=>{
+  const R=RR; if(!R || !R.state || !R.connected) return; const g=R.state, now=Date.now();
+  if(R.isHost){ if(g.pend && g.pend.by==="host" && now-ui.askAt>2500) sendAsk(R); }
+  else {
+    if(g.pend && g.pend.by==="host" && (ui.ansId!==g.pend.id || now-ui.ansAt>2500)) guestAnswer(R, g.pend.id, g.pend.i);
+    if(R.ended && g.rv && !g.rv.guest && now-ui.revAt>2500 && myShips(R)){ ui.revAt=now; R.send({t:"reveal", ships:compact(myShips(R))}); }
+  }
+}, 1200);
+
+/* ---------- rendering helpers ---------- */
+function E(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function makeBoard(n, small, onTap){
+  const sea=E("div","sea"+(small?" small":"")), bd=E("div","bd"); sea.appendChild(bd);
+  const cells=[];
+  if(!small){ bd.style.gridTemplateColumns="14px repeat("+n+",1fr)"; bd.appendChild(E("div","lb"));
+    for(let c=0;c<n;c++) bd.appendChild(E("div","lb",COLS[c])); }
+  else bd.style.gridTemplateColumns="repeat("+n+",1fr)";
+  for(let r=0;r<n;r++){ if(!small) bd.appendChild(E("div","lb",String(r+1)));
+    for(let c=0;c<n;c++){ const i=r*n+c, d=E("div","c"); if(onTap) d.onclick=()=>onTap(i); bd.appendChild(d); cells.push(d); } }
+  return {sea, cells};
+}
+function shipClassMap(ships){ // cell -> " sh h e0" etc.
+  const m={}; (ships||[]).forEach((s,k)=>{ if(!s) return; const c=s.c||s; const v=s.v!=null ? s.v : (c.length>1 && c[1]-c[0]!==1);
+    c.forEach((j,idx)=>{ m[j]={k, cls:" sh "+(v?"v":"h")+(idx===0?" e0":"")+(idx===c.length-1?" e1":"")}; }); });
+  return m;
+}
+function nearSet(n, sk){ const s=new Set(); sk.forEach(x=>x.slice(1).forEach(i=>around(n,i).forEach(j=>s.add(j)))); return s; }
+function chips(fleet, dead){ const w=E("div","ships");
+  fleet.forEach(([len,name],k)=>{ const ch=E("div","chip"+(dead.has(k)?" dead":"")); ch.appendChild(E("span",null,name));
+    const bl=E("span","bl"); for(let x=0;x<len;x++) bl.appendChild(E("i")); ch.appendChild(bl); w.appendChild(ch); });
+  return w; }
+function scoreRow(R, g){ const sc=E("div","score");
+  sc.append(E("span","who host",R.nameOf("host")+" "+g.score.host), document.createTextNode("–"), E("span","who guest",g.score.guest+" "+R.nameOf("guest"))); return sc; }
+
+/* ---------- placement phase ---------- */
+function renderPlace(R, el, g){
+  el.innerHTML=""; ui.skel=null;
+  const n=g.n, fleet=FLEETS[n], ready=g.ready[R.role], oppReady=g.ready[other(R.role)];
+  if(!ui.draft || ui.draft.length!==fleet.length) ui.draft=(ready && myShips(R)) || fleet.map(()=>null);
+  const t=E("div","turn "+(ready?"them":"me"), ready ? (oppReady ? "Savaş başlıyor…" : R.oppName+" bekleniyor…") : "Filonu diz ⚓");
+  el.appendChild(t); el.appendChild(scoreRow(R,g));
+  const done=ui.draft.every(Boolean);
+  const map=shipClassMap(ui.draft);
+  const B=makeBoard(n, false, ready ? null : i=>{
+    const hit=map[i];
+    if(hit){ ui.sel=hit.k; ui.vert=!!ui.draft[hit.k].v; ui.draft[hit.k]=null; save(); R.render(); return; } // pick it up
+    let k=ui.sel; if(k==null || ui.draft[k]) k=ui.draft.findIndex(s=>!s); if(k<0) return;
+    const c=cellsAt(n, i, fleet[k][0], ui.vert);
+    if(!fits(n, ui.draft, c, k)){ B.sea.classList.remove("shake"); void B.sea.offsetWidth; B.sea.classList.add("shake"); R.toast("Gemiler üst üste gelemez, birbirine değemez"); return; }
+    ui.draft[k]={c, v:ui.vert}; const nx=ui.draft.findIndex(s=>!s); ui.sel=nx<0?null:nx; save(); R.render();
+  });
+  B.cells.forEach((d,i)=>{ const m=map[i]; d.className="c"+(m?m.cls+(ui.sel===m.k?" sel":""):"")+(!ready&&!m?" tap":""); });
+  el.appendChild(B.sea);
+  function save(){ R.store.set("draft", ui.draft); }
+  if(!ready){
+    el.appendChild(E("p","hint", done ? "Hepsi yerinde! Gemiye dokunursan geri alırsın." : "Gemiyi seç, sonra denizde bir kareye dokun."));
+    const pal=E("div","ships pal");
+    fleet.forEach(([len,name],k)=>{ const ch=E("div","chip"+(ui.sel===k&&!ui.draft[k]?" on":"")+(ui.draft[k]?" done":""));
+      ch.appendChild(E("span",null,name)); const bl=E("span","bl"); for(let x=0;x<len;x++) bl.appendChild(E("i")); ch.appendChild(bl);
+      ch.onclick=()=>{ if(ui.draft[k]){ ui.vert=!!ui.draft[k].v; ui.draft[k]=null; save(); } ui.sel=k; R.render(); };
+      pal.appendChild(ch); });
+    el.appendChild(pal);
+    const tools=E("div","tools");
+    const bR=E("button","btn sec", ui.vert ? "↕ Dikey" : "↔ Yatay"); bR.onclick=()=>{ ui.vert=!ui.vert; R.render(); };
+    const bX=E("button","btn sec","🎲 Rastgele diz"); bX.onclick=()=>{ const f=randomFleet(n, fleet); if(f){ ui.draft=f; ui.sel=null; save(); R.render(); } };
+    const bC=E("button","btn sec","Temizle"); bC.onclick=()=>{ ui.draft=fleet.map(()=>null); ui.sel=0; save(); R.render(); };
+    tools.append(bR,bX,bC); el.appendChild(tools);
+    const bOk=E("button","btn","Hazırım ✓"); bOk.disabled=!done;
+    bOk.onclick=()=>{ if(!ui.draft.every(Boolean)) return; R.store.set("fleet", clone(ui.draft)); R.act({t:"ready"}); };
+    el.appendChild(bOk);
+  } else {
+    el.appendChild(E("p","hint","Filon hazır. Yerleşimini sadece sen görüyorsun."));
+  }
+  const o=E("div","opp"); o.append(E("span","dot "+(oppReady?"on":"wait")), E("span",null, oppReady ? R.oppName+" hazır" : R.oppName+" filosunu diziyor…"));
+  el.appendChild(o);
+}
+
+/* ---------- battle phase ---------- */
+function buildBattle(R, el, g){
+  el.innerHTML="";
+  const n=g.n, S={};
+  S.turn=E("div","turn"); el.appendChild(S.turn);
+  S.score=E("div"); el.appendChild(S.score);
+  const h=E("div","sect"); S.h1=E("span"); S.h1s=E("small"); h.append(S.h1,S.h1s); el.appendChild(h);
+  S.big=makeBoard(n, false, i=>{
+    const g=R.state; if(!g || g.win || g.turn!==R.role || g.pend || g.s[R.role][i]!==".") return;
+    if(!R.connected){ R.toast("Bağlantı bekleniyor…"); return; }
+    R.act({t:"shot", i});
+  });
+  S.big.sea.classList.add("enemy"); el.appendChild(S.big.sea);
+  S.chips=E("div"); el.appendChild(S.chips);
+  const row=E("div","mini2");
+  S.small=makeBoard(n, true, null); S.small.sea.classList.add("mine");
+  S.info=E("div","info"); row.append(S.small.sea, S.info); el.appendChild(row);
+  ui.skel={key:R.round+"|"+n, S}; ui.lastSeq=g.seq;
+  return S;
+}
+function fx(sea, text, color){ sea.querySelectorAll(".fx").forEach(x=>x.remove()); const f=E("div","fx",text); f.style.color=color; sea.appendChild(f); setTimeout(()=>f.remove(),1500); }
+function renderBattle(R, el, g){
+  const key=R.round+"|"+g.n;
+  const S = (ui.skel && ui.skel.key===key && el.contains(ui.skel.S.turn)) ? ui.skel.S : buildBattle(R, el, g);
+  const me=R.role, op=other(R.role), n=g.n, fleet=FLEETS[n];
+  const mine=!g.win && g.turn===me;
+  S.turn.className="turn "+(mine && !g.pend ? "me" : "them");
+  S.turn.textContent = g.win ? (g.win===me ? "Zafer! 🏆" : "Filon battı 🌊")
+    : g.pend ? (g.pend.by===me ? "Ateş! Sonuç bekleniyor…" : R.oppName+" ateş etti…")
+    : mine ? (g.last && g.last.by===me && g.last.r!=="o" ? "İsabet! Bir atış daha 🎯" : "Sıra sende, ateş et 🎯")
+    : "Sıra "+R.loc(R.oppName);
+  S.score.replaceChildren(scoreRow(R,g));
+  S.h1.textContent="Rakip sularında"; S.h1s.textContent=R.gen(R.oppName)+" denizi · "+g.s[me].replace(/\./g,"").length+" atış";
+  // enemy board
+  const myShots=g.s[me], deadE=new Set(g.sk[me].map(x=>x[0])), sunkE={}; g.sk[me].forEach(x=>x.slice(1).forEach((j,idx,arr)=>sunkE[j]=1));
+  const nearE=nearSet(n, g.sk[me]);
+  const revMap = g.win && g.rv && g.rv[op] ? shipClassMap(g.rv[op]) : {};
+  S.big.cells.forEach((d,i)=>{ const ch=myShots[i]; let c="c";
+    if(sunkE[i]) c+=" snk"; else if(ch==="x") c+=" hit"; else if(ch==="o") c+=" mis";
+    else if(revMap[i]) c+=" rev";
+    else if(nearE.has(i)) c+=" near";
+    else if(mine && !g.pend) c+=" tap";
+    if(g.pend && g.pend.by===me && g.pend.i===i) c+=" aim";
+    if(g.last && g.last.by===me && g.last.i===i) c+=" last";
+    if(d._b && d.className.includes(d._b)) c+=" "+d._b;
+    d.className=c; });
+  S.chips.replaceChildren(chips(fleet, deadE));
+  // own board
+  const ships=myShips(R)||[], map=shipClassMap(ships), inc=g.s[op], sunkM={}; g.sk[op].forEach(x=>x.slice(1).forEach(j=>sunkM[j]=1));
+  S.small.cells.forEach((d,i)=>{ const ch=inc[i]; let c="c"+(map[i]?map[i].cls:"");
+    if(sunkM[i]) c+=" snk"; else if(ch==="x") c+=" hit"; else if(ch==="o") c+=" mis";
+    if(g.pend && g.pend.by===op && g.pend.i===i) c+=" aim";
+    if(g.last && g.last.by===op && g.last.i===i) c+=" last";
+    if(d._b && d.className.includes(d._b)) c+=" "+d._b;
+    d.className=c; });
+  const lost=g.sk[op].length, left=fleet.length-lost;
+  S.info.innerHTML="";
+  S.info.appendChild(E("div",null,"")).append(E("b",null,"Senin filon"));
+  S.info.appendChild(E("div",null, left+" gemi ayakta, "+lost+" battı"));
+  const lg=E("div","log");
+  if(g.last){ const who=g.last.by===me?"Sen":R.oppName, cell=COLS[g.last.i%n]+(Math.floor(g.last.i/n)+1);
+    lg.textContent="Son atış: "+who+" → "+cell+" · "+(g.last.r==="o"?"su":g.last.r==="x"?"isabet":fleet[g.last.k][1]+" battı"); }
+  else lg.textContent = g.ex ? "İsabet eden tekrar atar." : "Her atıştan sonra sıra değişir.";
+  S.info.appendChild(lg);
+  if(g.win && g.rv && !g.rv[op]) S.info.appendChild(E("div","log","Rakip filo açılıyor…"));
+  // animate new result
+  if(g.seq!==ui.lastSeq){
+    const fresh = g.seq===ui.lastSeq+1; ui.lastSeq=g.seq;
+    if(fresh && g.last){ const L=g.last, byMe=L.by===me, B=byMe?S.big:S.small, d=B.cells[L.i];
+      const cls=L.r==="o"?"splash":"boom";
+      [d].concat(L.r==="s" ? (g.sk[L.by].find(x=>x[0]===L.k)||[]).slice(1).map(j=>B.cells[j]) : []).forEach(x=>{
+        x._b=cls; x.classList.add(cls); setTimeout(()=>{ x.classList.remove(cls); x._b=null; }, 700); });
+      const nm=L.r==="s"?fleet[L.k][1]:"";
+      const txt = L.r==="o" ? "💦 Su!" : L.r==="x" ? "💥 İsabet!" : (L.k===0 ? "🔥 Amiral battı!" : "🔥 "+nm+" battı!");
+      fx(byMe?S.big.sea:S.small.sea, txt, L.r==="o" ? "#cfe6ff" : "#ffd166");
+      if(!byMe && L.r!=="o") R.buzz(L.r==="s"?[80,50,120]:60);
+      if(L.r==="s") R.toast(byMe ? R.gen(R.oppName)+" "+nm+" gemisini batırdın!" : R.oppName+" "+nm+" gemini batırdı");
+    }
+  }
+}
+
+Room.mount({
+  id: "amiral",
+  title: "Amiral Battı",
+  icon: "🚢",
+  tagline: "Gizli filonu diz, rakibin gemilerini tek tek batır.",
+  rules: [
+    "Herkes filosunu kendi telefonunda gizlice dizer. Gemiler üst üste gelemez, çapraz dahil birbirine değemez.",
+    "Sırayla rakip denizinde bir kareye ateş edilir: boşsa “su”, gemiye denk gelirse “isabet”.",
+    "Bir geminin bütün kareleri vurulunca “battı” denir ve hangi gemi olduğu söylenir.",
+    "“İsabette tekrar atış” açıksa vuran oyuncu bir daha atar; ıskalayınca sıra geçer.",
+    "Rakibin bütün filosunu ilk batıran kazanır. 10×10'da 5, 8×8'de 4 gemi var."
+  ],
+  setup: [
+    { key:"n", label:"Deniz", choices:[[10,"10×10"],[8,"8×8 Hızlı"]], def:10 },
+    { key:"ex", label:"İsabette tekrar atış", choices:[[1,"Açık"],[0,"Kapalı"]], def:1 }
+  ],
+  init(R){
+    RR=R;
+    const n = R.settings.n===8 ? 8 : 10, blank=".".repeat(n*n);
+    return { n, ex: R.settings.ex===0 ? 0 : 1, ph:"place", ready:{host:false, guest:false}, turn:R.starter,
+      s:{host:blank, guest:blank}, sk:{host:[], guest:[]}, pend:null, last:null, seq:0, win:null, rv:{host:null, guest:null},
+      score: R.state && R.state.score || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && g.ph==="battle" && !g.win && !g.pend ? g.turn : null; },
+  onRound(R){ RR=R; if(ui.round!==R.round) resetUi(R); },
+  onAction(R, by, a){
+    RR=R;
+    const g=clone(R.state); if(!a || g.win) return;
+    if(a.t==="ready"){
+      if(g.ph!=="place" || g.ready[by]) return;
+      g.ready[by]=true;
+      if(g.ready.host && g.ready.guest){ g.ph="battle"; g.turn=R.starter; }
+      R.setState(g); return;
+    }
+    if(a.t==="shot"){
+      const i=a.i;
+      if(g.ph!=="battle" || g.turn!==by || g.pend) return;
+      if(!Number.isInteger(i) || i<0 || i>=g.n*g.n || g.s[by][i]!==".") return;
+      if(by==="guest"){ // target is the host: answer from the host's own secret store
+        const ships=R.store.get("fleet", null); if(!ships) return;
+        applyShot(R, g, by, i, answer(ships, g.s[by], i)); return;
+      }
+      g.pend={by, i, id:Date.now().toString(36)+Math.random().toString(36).slice(2,5)};
+      R.setState(g); sendAsk(R); return;
+    }
+  },
+  onMessage(R, from, d){
+    RR=R; if(!d) return;
+    if(R.isHost){
+      const g=R.state; if(!g) return;
+      if(d.t==="ans" && from==="guest"){
+        if(!g.pend || g.pend.id!==d.id || g.pend.by!=="host" || d.i!==g.pend.i || g.win) return;
+        const a={r:d.r, k:d.k, c:d.c};
+        if(!validAnswer(g, "host", d.i, a)) return;
+        applyShot(R, clone(g), "host", d.i, a);
+      } else if(d.t==="reveal" && from==="guest"){
+        if(!R.ended || !g.rv || g.rv.guest || !Array.isArray(d.ships)) return;
+        const ng=clone(g); ng.rv.guest=d.ships.slice(0,6).map(c=>Array.isArray(c)?c.filter(Number.isInteger).slice(0,5):null); R.setState(ng);
+      }
+    } else {
+      if(d.t==="ask") guestAnswer(R, d.id, d.i);
+    }
+  },
+  render(R, el){
+    RR=R;
+    const g=R.state; if(!g) return;
+    if(ui.round!==R.round) resetUi(R);
+    if(R.isHost){ // re-ask the guest after a reconnect
+      if(R.connected && !ui.wasConn && g.pend && g.pend.by==="host") sendAsk(R);
+    } else {
+      if(g.pend && g.pend.by==="host" && ui.ansId!==g.pend.id) setTimeout(()=>{ const s=RR.state; if(s && s.pend && ui.ansId!==s.pend.id) guestAnswer(RR, s.pend.id, s.pend.i); }, 0);
+      if(R.ended && g.rv && !g.rv.guest && Date.now()-ui.revAt>2500 && myShips(R)){ ui.revAt=Date.now(); R.send({t:"reveal", ships:compact(myShips(R))}); }
+    }
+    ui.wasConn=R.connected;
+    if(g.ph==="place") renderPlace(R, el, g); else renderBattle(R, el, g);
+  }
+});
+})();
+</script>
+</body>
+</html>

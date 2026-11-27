@@ -151,7 +151,7 @@ function mount(game){
     get ended(){ return env && env.end || null; },
     nameOf(r){ return (env && env.names && env.names[r]) || (r===me.role ? me.name : "Rakip"); },
     get myName(){ return R.nameOf(me.role); }, get oppName(){ return R.nameOf(other(me.role)); },
-    gen, loc, other,
+    gen, loc,
     setState(g){ if(me.role!=="host") return; env.g = g; commit(); },
     act(a){
       if(me.role==="host"){ if(env.phase==="game" && !env.end) game.onAction(R, "host", a); }

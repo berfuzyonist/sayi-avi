@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Noktalar ve Kutular</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.kb-score{display:flex;gap:10px;margin-bottom:12px}
+.kb-pl{flex:1;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:var(--card2);border:1px solid var(--line);
+  transition:box-shadow .25s, border-color .25s, transform .25s;min-width:0}
+.kb-pl .av{width:34px;height:34px;border-radius:11px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:900;color:#1a0f1f;font-size:17px}
+.kb-pl.host .av{background:var(--p1)} .kb-pl.guest .av{background:var(--p2)}
+.kb-pl .nm{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-pl .ct{font-size:24px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
+.kb-pl .ct small{font-size:13px;color:var(--mute);font-weight:600}
+.kb-pl .tx{min-width:0;flex:1}
+.kb-pl.on.host{border-color:var(--p1);box-shadow:0 0 0 1px var(--p1),0 0 22px #ff6f9155}
+.kb-pl.on.guest{border-color:var(--p2);box-shadow:0 0 0 1px var(--p2),0 0 22px #5fb8ff55}
+.kb-pl.bump .ct{animation:bump .45s ease}
+.kb-pl .ct{transform-origin:left center}
+@keyframes bump{40%{transform:scale(1.22)}}
+.kb-board{background:linear-gradient(180deg,#ffffff08,#0000);border:1px solid var(--line);border-radius:22px;padding:4px;box-shadow:0 10px 30px #0005}
+.kb-board svg{display:block;width:100%;height:auto;touch-action:none;user-select:none;-webkit-user-select:none}
+.kb-ghost{stroke:#ffffff14;stroke-width:4;stroke-linecap:round;stroke-dasharray:2 12}
+.kb-ln{stroke-width:9;stroke-linecap:round;fill:none}
+.kb-ln.a{stroke:var(--p1)} .kb-ln.b{stroke:var(--p2)}
+.kb-ln.new{stroke-dasharray:100;animation:draw .28s ease-out}
+@keyframes draw{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+.kb-ln.last{stroke-width:12;filter:url(#kbglow)}
+.kb-lastc{stroke:#fff;stroke-width:3.5;stroke-linecap:round;opacity:.85;pointer-events:none}
+.kb-pv{stroke-width:11;stroke-linecap:round;opacity:.55;stroke-dasharray:14 10}
+.kb-pv.a{stroke:var(--p1)} .kb-pv.b{stroke:var(--p2)}
+.kb-dot{fill:#f4f0ff}
+.kb-box{transform-box:fill-box;transform-origin:center}
+.kb-box rect{rx:10px;fill:transparent}
+.kb-box.a rect{fill:#ff6f9140;stroke:#ff6f9199;stroke-width:1.5}
+.kb-box.b rect{fill:#5fb8ff40;stroke:#5fb8ff99;stroke-width:1.5}
+.kb-box text{font-weight:900;font-size:40px;text-anchor:middle;dominant-baseline:central;font-family:inherit}
+.kb-box.a text{fill:var(--p1)} .kb-box.b text{fill:var(--p2)}
+.kb-box.new{animation:boxin .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes boxin{0%{transform:scale(0);opacity:0}100%{transform:scale(1);opacity:1}}
+.kb-foot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:13px;color:var(--mute);gap:8px}
+.kb-foot b{color:var(--text)}
+.kb-hint{text-align:center;font-size:13px;color:var(--mute);margin-top:8px;min-height:18px}
+.turn.kb-extra{animation:glow 1.6s infinite, pop .35s ease}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const S = 100, M = 24;               // spacing and margin in SVG units
+const NS = "http://www.w3.org/2000/svg";
+const code = r => r==="host" ? "a" : "b";
+const roleOf = c => c==="a" ? "host" : "guest";
+const other = r => r==="host" ? "guest" : "host";
+const initial = n => (n||"?").trim().charAt(0).toLocaleUpperCase("tr") || "?";
+
+// lines: "h"+i  (horizontal: r 0..n, c 0..n-1, i=r*n+c)   "v"+i (vertical: r 0..n-1, c 0..n, i=r*(n+1)+c)
+function boxSides(n, r, c){ return [["h", r*n+c], ["h", (r+1)*n+c], ["v", r*(n+1)+c], ["v", r*(n+1)+c+1]]; }
+function boxesOfLine(n, t, i){
+  const out = [];
+  if(t==="h"){ const r=Math.floor(i/n), c=i%n; if(r>0) out.push([r-1,c]); if(r<n) out.push([r,c]); }
+  else { const r=Math.floor(i/(n+1)), c=i%(n+1); if(c>0) out.push([r,c-1]); if(c<n) out.push([r,c]); }
+  return out;
+}
+function lineCoords(n, t, i){
+  if(t==="h"){ const r=Math.floor(i/n), c=i%n; return [M+c*S, M+r*S, M+(c+1)*S, M+r*S]; }
+  const r=Math.floor(i/(n+1)), c=i%(n+1); return [M+c*S, M+r*S, M+c*S, M+(r+1)*S];
+}
+function counts(g){ let a=0,b=0; for(const ch of g.bx){ if(ch==="a") a++; else if(ch==="b") b++; } return {host:a, guest:b}; }
+function segDist(px, py, x1, y1, x2, y2){
+  const dx=x2-x1, dy=y2-y1, L=dx*dx+dy*dy; let t=((px-x1)*dx+(py-y1)*dy)/L; t=Math.max(0,Math.min(1,t));
+  const qx=x1+t*dx, qy=y1+t*dy; return Math.hypot(px-qx, py-qy);
+}
+function mk(tag, attrs, parent){ const e=document.createElementNS(NS, tag); for(const k in attrs) e.setAttribute(k, attrs[k]); if(parent) parent.appendChild(e); return e; }
+
+// local UI state (per phone)
+let ui = null;   // { key, el, svg, lines:{}, boxes:[], pv, ... }
+let pending = null;   // [t,i] line I just sent, shown until state arrives
+let preview = null;   // [t,i] under my finger
+let lastV = null;
+
+Room.mount({
+  id: "kutular",
+  title: "Noktalar ve Kutular",
+  icon: "🔲",
+  tagline: "Çizgi çiz, kutuyu kapat, tekrar oyna!",
+  rules: [
+    "Sırayla yan yana iki nokta arasına yatay ya da dikey bir çizgi çizersiniz.",
+    "Bir kutunun dördüncü kenarını çizen kutuyu alır ve hemen bir çizgi daha çizer.",
+    "Kutu kapatamazsan sıra rakibe geçer; tek hamlede birden çok kutu alınabilir.",
+    "Bütün çizgiler çizilince oyun biter, en çok kutuyu alan kazanır.",
+    "Çizmek için çizginin yakınına dokun, parmağını kaydırıp ayarla, bırakınca çizilir."
+  ],
+  setup: [{ key:"size", label:"Tahta", choices:[[3,"3×3 kutu"],[4,"4×4 kutu"],[5,"5×5 kutu"]], def:4 }],
+  init(R){
+    const n = [3,4,5].includes(R.settings.size) ? R.settings.size : 4;
+    const prev = R.state && R.state.score;
+    return { n, h: ".".repeat((n+1)*n), v: ".".repeat(n*(n+1)), bx: ".".repeat(n*n), turn: R.starter,
+             last: null, got: 0, over: false, score: prev ? {host:prev.host|0, guest:prev.guest|0} : {host:0, guest:0} };
+  },
+  turnOf(g){ return g && !g.over ? g.turn : null; },
+  onRound(){ pending = null; preview = null; },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(!g || g.over || g.turn!==by || !a) return;
+    const t = a.t, i = a.i;
+    if((t!=="h" && t!=="v") || !Number.isInteger(i)) return;
+    const arr = g[t].split("");
+    if(i<0 || i>=arr.length || arr[i]!==".") return;
+    arr[i] = code(by); g[t] = arr.join("");
+    g.last = [t, i];
+    const bx = g.bx.split(""); let got = 0;
+    for(const [r,c] of boxesOfLine(g.n, t, i)){
+      if(bx[r*g.n+c]!==".") continue;
+      if(boxSides(g.n, r, c).every(([tt,ii]) => g[tt][ii]!==".")){ bx[r*g.n+c] = code(by); got++; }
+    }
+    g.bx = bx.join(""); g.got = got;
+    if(!got) g.turn = other(by);
+    if(!g.bx.includes(".")){
+      g.over = true;
+      const k = counts(g);
+      const w = k.host>k.guest ? "host" : k.guest>k.host ? "guest" : null;
+      if(w) g.score[w]++;
+      R.setState(g);
+      R.end({ winner: w, text: "Kutular: " + R.nameOf("host") + " " + k.host + " – " + k.guest + " " + R.nameOf("guest") +
+              " · Maç: " + g.score.host + " – " + g.score.guest });
+      return;
+    }
+    R.setState(g);
+  },
+  render(R, el){
+    const g = R.state; if(!g) return;
+    const key = R.round + "_" + g.n + "_" + R.role;
+    if(!ui || ui.key!==key || !el.contains(ui.root)) build(R, el, g, key);
+    update(R, g);
+  }
+});
+
+function build(R, el, g, key){
+  el.innerHTML = "";
+  pending = null; preview = null; lastV = null;
+  const n = g.n, W = n*S + 2*M;
+  const root = document.createElement("div");
+  const turn = document.createElement("div"); turn.className = "turn them";
+  const sc = document.createElement("div"); sc.className = "kb-score";
+  const pl = {};
+  for(const r of ["host","guest"]){
+    const p = document.createElement("div"); p.className = "kb-pl " + r;
+    p.innerHTML = '<div class="av"></div><div class="tx"><div class="nm"></div><div class="ct"></div></div>';
+    sc.appendChild(p); pl[r] = p;
+  }
+  const board = document.createElement("div"); board.className = "kb-board";
+  const svg = mk("svg", { viewBox: "0 0 "+W+" "+W }, board);
+  const defs = mk("defs", {}, svg);
+  const f = mk("filter", { id:"kbglow", filterUnits:"userSpaceOnUse", x:0, y:0, width:W, height:W }, defs);
+  mk("feGaussianBlur", { stdDeviation:"4", result:"b" }, f);
+  const fm = mk("feMerge", {}, f); mk("feMergeNode", { in:"b" }, fm); mk("feMergeNode", { in:"SourceGraphic" }, fm);
+  const gBox = mk("g", {}, svg), gGhost = mk("g", {}, svg), gLine = mk("g", {}, svg), gPv = mk("g", {}, svg), gDot = mk("g", {}, svg);
+  const boxes = [];
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++){
+    const bg = mk("g", { class:"kb-box" }, gBox);
+    mk("rect", { x:M+c*S+9, y:M+r*S+9, width:S-18, height:S-18 }, bg);
+    const tx = mk("text", { x:M+c*S+S/2, y:M+r*S+S/2+2 }, bg);
+    boxes.push({ g:bg, t:tx, v:"." });
+  }
+  const lines = {};
+  for(const t of ["h","v"]){
+    for(let i=0;i<g[t].length;i++){
+      const [x1,y1,x2,y2] = lineCoords(n,t,i);
+      mk("line", { x1,y1,x2,y2, class:"kb-ghost" }, gGhost);
+      const ln = mk("line", { x1,y1,x2,y2, class:"kb-ln", pathLength:"100" }, gLine);
+      ln.style.display = "none";
+      lines[t+i] = { el: ln, v: "." };
+    }
+  }
+  for(let r=0;r<=n;r++) for(let c=0;c<=n;c++) mk("circle", { cx:M+c*S, cy:M+r*S, r:8.5, class:"kb-dot" }, gDot);
+  const lc = mk("line", { class:"kb-lastc" }, gPv); lc.style.display = "none";
+  const pv = mk("line", { class:"kb-pv" }, gPv); pv.style.display = "none";
+
+  const foot = document.createElement("div"); foot.className = "kb-foot";
+  const hint = document.createElement("div"); hint.className = "kb-hint";
+  root.append(turn, sc, board, hint, foot);
+  el.appendChild(root);
+  ui = { key, root, turn, pl, svg, boxes, lines, pv, lc, foot, hint, n, R, W };
+
+  // touch handling: nearest undrawn line, preview while pressed, commit on release
+  function pick(ev){
+    const rc = svg.getBoundingClientRect();
+    const x = (ev.clientX - rc.left) * W / rc.width, y = (ev.clientY - rc.top) * W / rc.height;
+    const st = ui.R.state; if(!st) return null;
+    let best = null, bd = S*0.55;
+    for(const t of ["h","v"]) for(let i=0;i<st[t].length;i++){
+      if(st[t][i]!==".") continue;
+      if(pending && pending[0]===t && pending[1]===i) continue;
+      const [x1,y1,x2,y2] = lineCoords(n,t,i);
+      const d = segDist(x,y,x1,y1,x2,y2);
+      if(d < bd){ bd = d; best = [t,i]; }
+    }
+    return best;
+  }
+  function canPlay(){ const st=ui.R.state; return st && !st.over && st.turn===ui.R.role && !pending && !ui.R.ended; }
+  function showPv(){
+    if(!preview){ pv.style.display = "none"; return; }
+    const [x1,y1,x2,y2] = lineCoords(n, preview[0], preview[1]);
+    pv.setAttribute("x1",x1); pv.setAttribute("y1",y1); pv.setAttribute("x2",x2); pv.setAttribute("y2",y2);
+    pv.setAttribute("class", "kb-pv " + code(ui.R.role)); pv.style.display = "";
+  }
+  let down = false;
+  svg.addEventListener("pointerdown", ev => {
+    if(!canPlay()){ if(ui.R.state && !ui.R.state.over && !ui.R.ended) ui.R.toast("Sıra " + ui.R.loc(ui.R.oppName)); return; }
+    ev.preventDefault(); down = true; try{ svg.setPointerCapture(ev.pointerId); }catch(e){}
+    preview = pick(ev); showPv();
+  });
+  svg.addEventListener("pointermove", ev => { if(!down) return; const p = pick(ev); if(String(p)!==String(preview)){ preview = p; showPv(); } });
+  const finish = (ev, ok) => {
+    if(!down) return; down = false;
+    const p = preview; preview = null; showPv();
+    if(ok && p && canPlay()){ pending = p; clearTimeout(ui.pt); ui.pt = setTimeout(() => { if(pending===p){ pending = null; update(ui.R, ui.R.state); } }, 5000); ui.R.buzz(15); ui.R.act({ t:p[0], i:p[1] }); update(ui.R, ui.R.state); }
+  };
+  svg.addEventListener("pointerup", ev => finish(ev, true));
+  svg.addEventListener("pointercancel", ev => finish(ev, false));
+}
+
+function update(R, g){
+  if(!ui) return;
+  ui.R = R;
+  const env = window.__room && window.__room.env;
+  const v = env ? env.v : null;
+  const fresh = v!==lastV; lastV = v;
+  if(pending && g[pending[0]][pending[1]]!==".") pending = null;
+  if(pending && fresh && g.turn!==R.role) pending = null;
+  const n = g.n, k = counts(g);
+  const mine = !g.over && g.turn===R.role;
+  const lastKey = g.last ? g.last[0]+g.last[1] : null;
+
+  // lines
+  for(const t of ["h","v"]) for(let i=0;i<g[t].length;i++){
+    const L = ui.lines[t+i]; let val = g[t][i];
+    const isPend = pending && pending[0]===t && pending[1]===i;
+    if(val==="." && isPend) val = code(R.role);
+    if(val!==L.v){
+      if(val==="."){ L.el.style.display = "none"; }
+      else { L.el.style.display = ""; L.el.setAttribute("class", "kb-ln "+val+" new"); }
+      L.v = val;
+    }
+    L.el.classList.toggle("last", (t+i)===lastKey || isPend);
+  }
+  const hl = pending || g.last;
+  if(hl){ const [x1,y1,x2,y2] = lineCoords(n, hl[0], hl[1]); const d = 14;
+    const c = [x1+(x2>x1?d:0), y1+(y2>y1?d:0), x2-(x2>x1?d:0), y2-(y2>y1?d:0)];
+    ["x1","y1","x2","y2"].forEach((a,j)=>ui.lc.setAttribute(a,c[j])); ui.lc.style.display = ""; }
+  else ui.lc.style.display = "none";
+  // boxes
+  let bumped = null;
+  g.bx.split("").forEach((val, idx) => {
+    const B = ui.boxes[idx];
+    if(val===B.v) return;
+    B.v = val;
+    if(val==="."){ B.g.setAttribute("class","kb-box"); B.t.textContent=""; return; }
+    B.t.textContent = initial(R.nameOf(roleOf(val)));
+    B.g.setAttribute("class", "kb-box "+val+" new");
+    bumped = roleOf(val);
+  });
+  if(bumped && fresh && !g.over && g.got){ if(bumped===R.role) R.buzz([25,30,25]); }
+
+  // players
+  for(const r of ["host","guest"]){
+    const p = ui.pl[r];
+    p.querySelector(".av").textContent = initial(R.nameOf(r));
+    p.querySelector(".nm").textContent = r===R.role ? R.nameOf(r)+" (sen)" : R.nameOf(r);
+    const ct = p.querySelector(".ct");
+    const txt = k[r] + "";
+    if(ct.dataset.v!==txt){ ct.innerHTML = txt + ' <small>kutu</small>'; if(ct.dataset.v!=null){ p.classList.remove("bump"); void p.offsetWidth; p.classList.add("bump"); } ct.dataset.v = txt; }
+    p.classList.toggle("on", !g.over && g.turn===r);
+  }
+  // turn banner
+  const t = ui.turn;
+  let text, cls;
+  if(g.over){ text = "Oyun bitti"; cls = "turn them"; }
+  else if(mine){
+    cls = "turn me";
+    if(pending) text = "Çiziliyor…";
+    else if(g.got && g.last && g[g.last[0]][g.last[1]]===code(R.role)) { text = (g.got>1 ? g.got+" kutu aldın! " : "Kutu aldın! ") + "Bir çizgi daha"; cls += " kb-extra"; }
+    else text = "Sıra sende, bir çizgi çiz";
+  } else {
+    cls = "turn them";
+    text = g.got ? R.oppName + " kutu aldı, yine o oynuyor" : "Sıra " + R.loc(R.oppName);
+  }
+  if(t.textContent!==text){ t.textContent = text; t.className = cls; }
+  else if(t.className!==cls) t.className = cls;
+
+  const left = g.h.split(".").length - 1 + g.v.split(".").length - 1;
+  ui.hint.textContent = g.over ? "" : mine ? "Çizginin yakınına dokun, kaydırıp ayarla, bırak." : "Rakibin hamlesi bekleniyor…";
+  ui.foot.innerHTML = "";
+  const a = document.createElement("span"); a.innerHTML = "Maç: <b>" + esc(R.nameOf("host")) + " " + g.score.host + " – " + g.score.guest + " " + esc(R.nameOf("guest")) + "</b>";
+  const b = document.createElement("span"); b.textContent = g.over ? n+"×"+n+" tahta" : left + " çizgi kaldı";
+  ui.foot.append(a, b);
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+})();
+</script>
+</body>
+</html>

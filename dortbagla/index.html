@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Dört Bağla</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.c4{--cols:7;--gap:6px;--pad:8px;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.c4 .score{display:flex;align-items:center;justify-content:center;gap:12px;margin:0 0 12px}
+.c4 .sp{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:14px;background:#0003;border:1px solid var(--line);font-weight:800;min-width:0;transition:border-color .3s, box-shadow .3s}
+.c4 .sp.now{border-color:currentColor;box-shadow:0 0 16px -4px currentColor}
+.c4 .sp.host{color:var(--p1)} .c4 .sp.guest{color:var(--p2)}
+.c4 .sp b{font-size:22px;color:var(--text);font-variant-numeric:tabular-nums}
+.c4 .sp .nm{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.c4 .dash{color:var(--mute);font-weight:700}
+.dot4{display:inline-block;width:18px;height:18px;border-radius:50%;flex:none;vertical-align:-3px}
+.d-host{background:radial-gradient(circle at 35% 30%,#ffd0dc 0 8%,#ff7f9c 30%,#e5466f 70%,#b02a52 100%);box-shadow:inset 0 -3px 5px #0004, inset 0 2px 3px #fff5}
+.d-guest{background:radial-gradient(circle at 35% 30%,#d6eeff 0 8%,#71c2ff 30%,#3a8fe0 70%,#2266b0 100%);box-shadow:inset 0 -3px 5px #0004, inset 0 2px 3px #fff5}
+.c4 .turn .dot4{margin-right:6px}
+
+/* preview strip */
+.c4 .prev{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:var(--gap);padding:0 calc(var(--pad) + 2px);height:44px;align-items:end;margin-bottom:4px}
+.c4 .prev .slot{display:flex;justify-content:center;align-items:end;height:100%}
+.c4 .prev .pd{width:82%;aspect-ratio:1;border-radius:50%;opacity:0;transform:translateY(6px) scale(.8);transition:opacity .15s, transform .15s}
+.c4 .prev .slot.on .pd{opacity:.95;transform:none;animation:bob 1.2s ease-in-out infinite}
+.c4 .prev .slot.full .pd{opacity:.25;filter:grayscale(1)}
+@keyframes bob{50%{transform:translateY(-5px)}}
+
+/* board */
+.c4 .frame{position:relative;padding:var(--pad);border-radius:20px;
+  background:linear-gradient(160deg,#4a3d8c,#2f2766 55%,#241d52);
+  box-shadow:0 14px 34px #0008, inset 0 2px 0 #ffffff22, inset 0 -4px 0 #0005;overflow:hidden}
+.c4 .grid{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:var(--gap)}
+.c4 .col{display:grid;gap:var(--gap);border-radius:999px;padding:2px;margin:-2px;cursor:pointer;transition:background .15s}
+.c4 .col.hl{background:#ffffff12}
+.c4 .col.bad{animation:shake .35s}
+@keyframes shake{20%,60%{transform:translateX(-4px)}40%,80%{transform:translateX(4px)}}
+.c4 .cell{position:relative;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 50% 40%,#120f22,#1a1533 70%);
+  box-shadow:inset 0 3px 6px #000a, 0 1px 0 #ffffff1c}
+.c4 .disc{position:absolute;inset:6%;border-radius:50%}
+.c4 .disc.drop{animation:drop var(--dt,.5s) cubic-bezier(.45,0,1,1) both, land .28s ease-out var(--dt,.5s) both}
+@keyframes drop{from{transform:translateY(var(--dy))}to{transform:translateY(0)}}
+@keyframes land{0%{transform:translateY(0) scaleY(1)}35%{transform:translateY(8%) scaleY(.88) scaleX(1.06)}70%{transform:translateY(-6%) scaleY(1.03)}100%{transform:none}}
+.c4 .disc.win{animation:winp 1s ease-in-out infinite;box-shadow:0 0 0 3px #fff, 0 0 18px 4px #fff9, inset 0 -3px 5px #0004}
+.c4 .disc.drop.win{animation:drop var(--dt,.5s) cubic-bezier(.45,0,1,1) both, winp 1s ease-in-out calc(var(--dt,.5s) + .1s) infinite}
+@keyframes winp{50%{transform:scale(.86)}}
+.c4 .disc.last::after{content:"";position:absolute;inset:34%;border-radius:50%;background:#ffffff55}
+.c4.over .disc:not(.win){filter:saturate(.55) brightness(.75)}
+.c4 .legend{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;margin-top:14px;font-size:14px;color:var(--mute)}
+.c4 .legend span{display:flex;align-items:center;gap:6px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const DIRS = [[0,1],[1,0],[1,1],[1,-1]];
+const VAL = { host:1, guest:2 };
+const OTHER = r => r==="host" ? "guest" : "host";
+// board: array of 0/1/2, index = row*cols+col, row 0 is the top
+function dropRow(g, c){ for(let r=g.rows-1; r>=0; r--) if(!g.b[r*g.cols+c]) return r; return -1; }
+function findWin(g, r0, c0){
+  const v = g.b[r0*g.cols+c0];
+  for(const [dr,dc] of DIRS){
+    const line=[r0*g.cols+c0];
+    for(const s of [1,-1]){
+      let r=r0+dr*s, c=c0+dc*s;
+      while(r>=0 && r<g.rows && c>=0 && c<g.cols && g.b[r*g.cols+c]===v){ line.push(r*g.cols+c); r+=dr*s; c+=dc*s; }
+    }
+    if(line.length>=4) return line;
+  }
+  return null;
+}
+
+// local UI state (per phone)
+let ui = null;           // DOM refs
+let shownMv = -1;        // last move number already drawn (to animate only new discs)
+let hoverCol = -1;       // column under the finger
+let pending = false;     // waiting for host after my tap
+
+function build(el, g){
+  el.innerHTML = "";
+  const root = document.createElement("div"); root.className = "c4";
+  root.style.setProperty("--cols", g.cols);
+  if(g.cols>7) root.style.setProperty("--gap","5px");
+  const turn = document.createElement("div"); turn.className = "turn";
+  const score = document.createElement("div"); score.className = "score";
+  const prev = document.createElement("div"); prev.className = "prev";
+  const frame = document.createElement("div"); frame.className = "frame";
+  const grid = document.createElement("div"); grid.className = "grid";
+  const legend = document.createElement("div"); legend.className = "legend";
+  const cols = [], cells = [], slots = [];
+  for(let c=0;c<g.cols;c++){
+    const s = document.createElement("div"); s.className="slot"; const pd=document.createElement("div"); pd.className="pd"; s.appendChild(pd); prev.appendChild(s); slots.push(s);
+    const col = document.createElement("div"); col.className="col"; col.dataset.c=c;
+    col.style.gridTemplateRows = "repeat("+g.rows+",1fr)";
+    for(let r=0;r<g.rows;r++){ const cell=document.createElement("div"); cell.className="cell"; col.appendChild(cell); cells[r*g.cols+c]=cell; }
+    grid.appendChild(col); cols.push(col);
+  }
+  frame.appendChild(grid);
+  root.append(turn, score, prev, frame, legend);
+  el.appendChild(root);
+  ui = { el, root, turn, score, prev, frame, grid, legend, cols, cells, slots, cols_n:g.cols, rows_n:g.rows };
+  return ui;
+}
+
+function colAt(x){
+  if(!ui) return -1;
+  for(let c=0;c<ui.cols.length;c++){ const r=ui.cols[c].getBoundingClientRect(); if(x>=r.left-3 && x<=r.right+3) return c; }
+  return -1;
+}
+
+Room.mount({
+  id: "dortbagla",
+  title: "Dört Bağla",
+  icon: "🔴",
+  tagline: "Pulları sütunlara bırak, dördünü ilk bağlayan kazansın.",
+  rules: [
+    "Sırayla bir sütuna dokunup pulunuzu bırakırsınız; pul o sütunda en alttaki boş yere düşer.",
+    "Kendi renginden 4 pulu yan yana, alt alta ya da çapraz dizen kazanır.",
+    "Dolu sütuna pul atılamaz. Tahta dolar ve kimse dizemezse berabere.",
+    "Büyük tahtada da hedef 4'lü dizmek. Her rövanşta ilk hamle diğer oyuncuya geçer."
+  ],
+  setup: [{ key:"size", label:"Tahta", choices:[["7x6","Klasik 7×6"],["8x7","Büyük 8×7"]], def:"7x6" }],
+
+  init(R){
+    const [cols, rows] = R.settings.size==="8x7" ? [8,7] : [7,6];
+    const prev = R.state;
+    return { cols, rows, b: Array(cols*rows).fill(0), turn: R.starter, last: -1, mv: 0, win: null,
+             score: prev && prev.score ? prev.score : { host:0, guest:0, d:0 } };
+  },
+  turnOf(g){ return g && !g.win ? g.turn : null; },
+  onRound(){ shownMv = -1; pending = false; hoverCol = -1; },
+
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(!g || g.win || g.turn!==by) return;
+    const c = a && a.c;
+    if(!Number.isInteger(c) || c<0 || c>=g.cols) return;
+    const r = dropRow(g, c); if(r<0) return;           // column full
+    const i = r*g.cols+c;
+    g.b[i] = VAL[by]; g.last = i; g.mv++;
+    const line = findWin(g, r, c);
+    const dropMs = 700 + r*60;
+    if(line){
+      g.win = line; g.score[by]++;
+      R.setState(g);
+      const txt = "Skor: " + R.nameOf("host") + " " + g.score.host + " – " + g.score.guest + " " + R.nameOf("guest");
+      setTimeout(() => { if(!R.ended) R.end({ winner: by, text: txt }); }, dropMs + 600);
+      return;
+    }
+    if(g.b.every(Boolean)){
+      g.win = []; g.score.d = (g.score.d||0) + 1;
+      R.setState(g);
+      setTimeout(() => { if(!R.ended) R.end({ winner: null, text: "Tahta doldu, kimse 4'lü dizemedi." }); }, dropMs + 300);
+      return;
+    }
+    g.turn = by==="host" ? "guest" : "host";
+    R.setState(g);
+  },
+
+  render(R, el){
+    const g = R.state; if(!g) return;
+    if(!ui || ui.el!==el || !el.contains(ui.root) || ui.cols_n!==g.cols || ui.rows_n!==g.rows){ build(el, g); shownMv = -1; }
+    const over = !!g.win;
+    const mine = !over && g.turn===R.role;
+    if(g.turn!==R.role || over) pending = false;
+    if(g.mv < shownMv) shownMv = -1;
+
+    // turn banner
+    ui.turn.className = "turn " + (mine ? "me" : "them");
+    ui.turn.innerHTML = "";
+    const md = document.createElement("span"); md.className = "dot4 d-" + (over ? (g.win.length ? (g.b[g.win[0]]===1?"host":"guest") : R.role) : g.turn);
+    ui.turn.appendChild(md);
+    ui.turn.appendChild(document.createTextNode(
+      over ? (g.win.length ? (g.b[g.win[0]]===VAL[R.role] ? "Dördü bağladın!" : R.oppName+" dördü bağladı") : "Berabere")
+           : mine ? "Sıra sende, bir sütuna dokun" : "Sıra " + R.loc(R.oppName)));
+
+    // score
+    ui.score.innerHTML = "";
+    const sp = role => { const s=document.createElement("div"); s.className="sp "+role+(!over && g.turn===role?" now":"");
+      const d=document.createElement("span"); d.className="dot4 d-"+role;
+      const n=document.createElement("span"); n.className="nm"; n.textContent=R.nameOf(role);
+      const b=document.createElement("b"); b.textContent=g.score[role];
+      if(role==="host") s.append(d,n,b); else s.append(b,n,d); return s; };
+    const dash=document.createElement("span"); dash.className="dash"; dash.textContent="–";
+    ui.score.append(sp("host"), dash, sp("guest"));
+
+    // board
+    ui.root.classList.toggle("over", over);
+    const winSet = new Set(g.win || []);
+    const cellH = ui.cells[0].getBoundingClientRect().height || 44;
+    const gap = parseFloat(getComputedStyle(ui.grid).rowGap) || 6;
+    for(let i=0;i<g.b.length;i++){
+      const cell = ui.cells[i], v = g.b[i];
+      let d = cell.firstChild;
+      if(!v){ if(d) d.remove(); continue; }
+      const cls = "disc d-" + (v===1 ? "host" : "guest");
+      if(!d || !d.classList.contains(v===1?"d-host":"d-guest")){
+        if(d) d.remove();
+        d = document.createElement("div"); d.className = cls; cell.appendChild(d);
+        if(i===g.last && g.mv>shownMv){
+          const r = Math.floor(i/g.cols);
+          d.style.setProperty("--dy", (-(r+1.2)*(cellH+gap)-50) + "px");
+          d.style.setProperty("--dt", (0.28 + Math.sqrt(r+1)*0.11).toFixed(2) + "s");
+          d.classList.add("drop");
+        }
+      }
+      d.classList.toggle("win", winSet.has(i));
+      d.classList.toggle("last", i===g.last && !over);
+    }
+    shownMv = g.mv;
+
+    // preview disc + column state
+    const showCol = mine && !pending ? (hoverCol>=0 ? hoverCol : Math.floor(g.cols/2)) : -1;
+    ui.slots.forEach((s,c)=>{
+      s.firstChild.className = "pd d-" + (over ? R.role : g.turn);
+      s.classList.toggle("on", c===showCol);
+      s.classList.toggle("full", c===showCol && dropRow(g,c)<0);
+    });
+    ui.cols.forEach((col,c)=>col.classList.toggle("hl", c===showCol));
+
+    // legend
+    ui.legend.innerHTML = "";
+    const lg = (role, extra) => { const s=document.createElement("span"); const d=document.createElement("i"); d.className="dot4 d-"+role; s.append(d, document.createTextNode(R.nameOf(role)+extra)); return s; };
+    ui.legend.append(lg(R.role," (sen)"), lg(OTHER(R.role),""));  // R.other is shadowed by a function in room.js
+    const k=document.createElement("span"); k.textContent = g.cols+"×"+g.rows+" · 4'lü bağla"; ui.legend.appendChild(k);
+
+    // input (attach once)
+    if(!ui.bound){
+      ui.bound = true;
+      const fr = ui.frame;
+      const setHover = c => { if(c!==hoverCol){ hoverCol=c; R.render(); } };
+      fr.addEventListener("pointerdown", e => setHover(colAt(e.clientX)));
+      fr.addEventListener("pointermove", e => { if(e.pointerType==="mouse" || e.buttons) setHover(colAt(e.clientX)); });
+      fr.addEventListener("pointerleave", e => { if(e.pointerType==="mouse") setHover(-1); });
+      fr.addEventListener("click", e => {
+        const g = R.state; if(!g || g.win || R.ended) return;
+        const c = colAt(e.clientX); if(c<0) return;
+        if(g.turn!==R.role){ R.toast("Sıra " + R.loc(R.oppName)); return; }
+        if(pending) return;
+        if(dropRow(g,c)<0){ R.toast("Bu sütun dolu"); R.buzz(80); const col=ui.cols[c]; col.classList.remove("bad"); void col.offsetWidth; col.classList.add("bad"); return; }
+        pending = true; hoverCol = c; R.act({ c });
+        R.render();
+        setTimeout(()=>{ if(pending){ pending=false; R.render(); } }, 4000);
+      });
+    }
+  }
+});
+})();
+</script>
+</body>
+</html>
