@@ -159,6 +159,7 @@ input.txt:focus{border-color:var(--acc)}
     <div class="status"><span class="dot wait" id="lobbyDot"></span><span id="lobbyStatus">Rakip bekleniyor…</span></div>
     <button class="btn" id="bStart" disabled>Başla</button>
   </div>
+  <p class="sub netinfo" style="text-align:center;font-size:12px"></p>
   <button class="btn ghost" id="bLeave1">Çık</button>
 </section>
 
@@ -169,6 +170,7 @@ input.txt:focus{border-color:var(--acc)}
     <div class="status"><span class="dot wait" id="gwDot"></span><span id="gwStatus">Odaya bağlanılıyor…</span></div>
     <p class="sub" style="margin:12px 0 0" id="gwInfo"></p>
   </div>
+  <p class="sub netinfo" style="text-align:center;font-size:12px"></p>
   <button class="btn ghost" id="bLeave2">Çık</button>
 </section>
 
@@ -292,6 +294,8 @@ function newState(n){
 }
 
 /* ---------- transport ---------- */
+let netLog = "";
+function nlog(t){ netLog=t; document.querySelectorAll(".netinfo").forEach(e=>e.textContent=t); }
 function makeNet(role, code, handlers){
   if(TEST){
     const bc = new BroadcastChannel("sa-test-"+code);
@@ -312,23 +316,23 @@ function makeNet(role, code, handlers){
   function attach(c){
     if(conn && conn!==c){ try{ conn.close(); }catch(e){} }
     conn = c;
-    c.on("open", () => { handlers.up(true); if(role==="guest") self.send({t:"hello", name:me.name}); });
+    c.on("open", () => { nlog("Rakiple doğrudan bağlantı kuruldu"); handlers.up(true); if(role==="guest") self.send({t:"hello", name:me.name}); });
     c.on("data", d => handlers.msg(d));
     c.on("close", () => { if(conn===c){ conn=null; handlers.up(false); if(role==="guest") later(dial, 2500); } });
-    c.on("error", () => {});
+    c.on("error", e => nlog("Kanal hatası: "+(e&&e.type||e)));
   }
   function later(fn, ms){ clearTimeout(retry); if(!closed) retry=setTimeout(fn, ms); }
   function dial(){ if(closed || !peer || peer.destroyed) return; if(peer.disconnected){ try{peer.reconnect();}catch(e){} later(dial,2000); return; }
-    attach(peer.connect(PREFIX+code, { reliable:true, serialization:"json" })); }
+    nlog("Oda aranıyor…"); attach(peer.connect(PREFIX+code, { reliable:true, serialization:"json" })); }
   function start(){
     if(closed) return;
     try{ peer && peer.destroy(); }catch(e){}
     peer = role==="host" ? new Peer(PREFIX+code, opts) : new Peer(opts);
-    peer.on("open", () => { handlers.net && handlers.net(true); if(role==="guest") dial(); });
+    peer.on("open", () => { nlog("Sunucuya bağlandı"); handlers.net && handlers.net(true); if(role==="guest") dial(); });
     peer.on("connection", c => { if(role==="host") attach(c); });
     peer.on("disconnected", () => { handlers.net && handlers.net(false); later(()=>{ try{ peer.reconnect(); }catch(e){ start(); } }, 1500); });
     peer.on("error", err => {
-      const t = err && err.type;
+      const t = err && err.type; nlog("Bağlantı hatası: "+t+" — tekrar deneniyor");
       if(t==="unavailable-id"){ later(start, 3000); }           // host page reloaded, old id still held
       else if(t==="peer-unavailable"){ handlers.up(false); later(dial, 3000); }  // host offline
       else if(t==="network" || t==="server-error" || t==="socket-error" || t==="socket-closed"){ later(()=>self.poke(), 3000); }
