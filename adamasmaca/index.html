@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Adam Asmaca</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.score{display:flex;justify-content:center;align-items:center;gap:12px;margin:-4px 0 12px;font-weight:800;font-size:15px}
+.score .role{font-size:12px;font-weight:600;color:var(--mute);display:block;text-align:center}
+.score .sep{color:var(--mute);font-weight:400}
+.stage{position:relative;display:flex;justify-content:center;align-items:center;gap:6px;margin:0 0 6px}
+.stage svg{width:170px;height:150px;flex:none}
+.lives{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:118px}
+.hearts{font-size:13px;letter-spacing:-1px;line-height:1.3;white-space:nowrap}
+.hearts .off{filter:grayscale(1);opacity:.25}
+.lives .lbl2{font-size:12px;color:var(--mute)}
+.wrong{display:flex;flex-wrap:wrap;gap:4px;max-width:120px}
+.wrong span{font-weight:800;font-size:14px;color:#ff8aa5;background:#ff6f9118;border:1px solid #ff6f9144;border-radius:8px;padding:1px 6px;animation:pop .25s}
+.hintb{display:inline-block;background:#ffb86b1c;border:1px solid #ffb86b55;color:var(--acc2);font-weight:700;font-size:13px;border-radius:999px;padding:4px 12px}
+.hintrow{text-align:center;margin:2px 0 10px}
+.word{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 16px;margin:4px 0 14px;min-height:46px}
+.wgrp{display:flex;gap:4px;flex-wrap:nowrap}
+.tile{width:var(--tw,30px);height:calc(var(--tw,30px)*1.3);border-radius:9px;background:#0003;border:1px solid var(--line);border-bottom:3px solid var(--mute);
+  display:flex;align-items:center;justify-content:center;font-weight:900;font-size:calc(var(--tw,30px)*.62);color:var(--text)}
+.tile.on{background:linear-gradient(180deg,#4fd1a533,#4fd1a511);border-color:#4fd1a588;border-bottom-color:var(--ok)}
+.tile.on.fresh span{display:inline-block;animation:flip .45s ease}
+.tile.ghost{color:#ffffff55}
+.tile.miss{color:#ff8aa5;border-bottom-color:#ff6f91}
+@keyframes flip{0%{transform:rotateX(90deg) scale(.6);opacity:0}100%{transform:none;opacity:1}}
+.kb{display:flex;flex-direction:column;gap:6px;margin:0 -8px;user-select:none}
+.kr{display:flex;justify-content:center;gap:4px}
+.key{flex:1;max-width:38px;height:48px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--text);
+  font-weight:800;font-size:17px;font-family:inherit;padding:0;cursor:pointer;transition:transform .08s,background .2s}
+.key:active{transform:scale(.9)}
+.key.ok{background:#4fd1a533;border-color:#4fd1a588;color:#bff5e2}
+.key.no{background:#0003;color:#ffffff40;border-color:#ffffff10;text-decoration:line-through}
+.key.wait{animation:pulse 1s infinite}
+.kb.off .key{pointer-events:none}
+.kb.off .key:not(.ok):not(.no){opacity:.55}
+.actions{display:flex;gap:10px;margin-top:12px}
+.actions .btn{margin-top:0}
+.log{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:12px}
+.log span{font-size:13px;font-weight:700;border-radius:999px;padding:3px 10px;background:#0003;border:1px solid var(--line)}
+.log span.y{color:#bff5e2;border-color:#4fd1a566}
+.log span.n{color:#ff9db3;border-color:#ff6f9155}
+.log span.last{animation:pop .3s}
+.note{font-size:13px;color:var(--mute);text-align:center;margin:8px 0 0}
+.setwrap .txt.big{font-size:22px;font-weight:800;letter-spacing:2px;text-align:center}
+.prev{margin-top:10px}
+.cats{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.cats .pill{flex:0 0 auto;min-width:0;padding:8px 11px;font-size:14px}
+.err{color:#ff9db3;font-size:13px;min-height:18px;margin:6px 0 0;text-align:center}
+.waitbox{text-align:center;padding:26px 14px}
+.waitbox .pen{font-size:54px;display:inline-block;animation:write 1.2s ease-in-out infinite}
+@keyframes write{0%,100%{transform:rotate(-8deg) translateX(-6px)}50%{transform:rotate(8deg) translateX(6px)}}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:28;background:linear-gradient(180deg,var(--card),var(--bg2));border-top:1px solid var(--line);
+  border-radius:22px 22px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -12px 40px #000a;transform:translateY(110%);transition:transform .28s}
+.sheet.open{transform:none}
+.sheet .in{max-width:448px;margin:0 auto}
+.secret{font-size:12px;color:var(--mute);text-align:center;margin:-6px 0 10px}
+.dash{stroke:#ffffff14}
+.part{stroke:#f4f0ff;fill:none;stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round}
+.part.wood{stroke:#ffb86b}
+.part.rope{stroke:#d9c7a3;stroke-width:3}
+.draw{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .55s ease forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.facein{animation:pop .35s}
+.happy{animation:bounce .8s ease-in-out infinite}
+@keyframes bounce{50%{transform:translateY(-6px)}}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const LIVES = 7;
+const ALPHA = "ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ";            // 29 letters
+const ROWS = ["ERTYUIOPĞÜ", "ASDFGHJKLŞİ", "ZCVBNMÖÇ"];     // Turkish Q layout without Q W X
+const CATS = ["Hayvan","Yemek","Meyve","Şehir","Eşya","Meslek","Doğa","Spor","Film"];
+const WORDS = {
+  Hayvan: "KEDİ KÖPEK TAVŞAN ZÜRAFA KAPLUMBAĞA PENGUEN KELEBEK SİNCAP YUNUS FİL ASLAN KARINCA BAYKUŞ KİRPİ AHTAPOT TİMSAH PAPAĞAN İNEK ÖRDEK",
+  Yemek: "MANTI LAHMACUN KÖFTE BAKLAVA MENEMEN İSKENDER SUCUK PİLAV DOLMA BÖREK SİMİT KUMPİR GÖZLEME KUYMAK HAMSİ ÇORBA LOKUM PİDE AŞURE",
+  Meyve: "ELMA KARPUZ ÇİLEK MUZ PORTAKAL ŞEFTALİ KİRAZ ÜZÜM ARMUT İNCİR NAR ANANAS LİMON HURMA KAYISI FINDIK DUT MANDALİNA AVOKADO",
+  Şehir: "TRABZON İSTANBUL ANKARA İZMİR RİZE ANTALYA KONYA BURSA ESKİŞEHİR MARDİN ÇANAKKALE GAZİANTEP SAMSUN ERZURUM EDİRNE SİNOP BODRUM KAPADOKYA GİRESUN",
+  Eşya: "ŞEMSİYE BUZDOLABI TELEFON YASTIK GÖZLÜK ÇAYDANLIK MAKAS AYNA SAAT ANAHTAR BATTANİYE ÇANTA KUMANDA TERLİK FIRÇA ŞARJ ALETİ KİTAP HALI BARDAK",
+  Meslek: "DOKTOR HEMŞİRE ÖĞRETMEN AŞÇI PİLOT İTFAİYECİ AVUKAT BERBER TERZİ FIRINCI MÜHENDİS ECZACI POLİS ÇİFTÇİ GAZETECİ MİMAR KASAP DİŞÇİ BALIKÇI",
+  Doğa: "GÖKKUŞAĞI ŞELALE YAYLA ORMAN DENİZ VOLKAN BULUT YILDIRIM PAPATYA LALE KAR TANESİ ÇAĞLAYAN ÇÖL ADA MAĞARA DOLUNAY SİS YAPRAK RÜZGAR",
+  Spor: "FUTBOL VOLEYBOL BASKETBOL YÜZME TENİS GÜREŞ KAYAK OKÇULUK BİSİKLET SATRANÇ KOŞU BOKS HENTBOL ZUMBA YOGA DALIŞ KARATE SÖRF GOLF"
+};
+// "ŞARJ ALETİ" and "KAR TANESİ" are two-word phrases; split by double space would be ugly, so keep a few phrases explicit
+const PHRASES = { Eşya: ["ŞARJ ALETİ"], Doğa: ["KAR TANESİ"], Yemek: ["KURU FASULYE","SÜTLAÇ"], Film: ["HABABAM SINIFI","EŞKIYA","VİZONTELE","AYLA","KELEBEKLER","RECEP İVEDİK","DÜĞÜN DERNEK","GORA","TOY STORY","TİTANİK","AVATAR","MUCİZE","AROG","YAHŞİ BATI","KIŞ UYKUSU","BABAM VE OĞLUM","ORGANİZE İŞLER","CAN DOSTUM","KARLAR ÜLKESİ"] };
+function bank(){
+  const out=[];
+  for(const c in WORDS){ const ws=WORDS[c].replace("ŞARJ ALETİ","").replace("KAR TANESİ","").split(/\s+/).filter(Boolean); ws.forEach(w=>out.push([w,c])); }
+  for(const c in PHRASES) PHRASES[c].forEach(w=>out.push([w,c]));
+  return out;
+}
+const BANK = bank();
+
+const up = s => String(s||"").toLocaleUpperCase("tr");
+function clean(s){ // -> uppercase, only Turkish letters and single spaces
+  return up(s).replace(/[^A-ZÇĞIİÖŞÜ ]/g,"").replace(/[QWX]/g,"").replace(/\s+/g," ").trim();
+}
+function patOf(w){ return w.replace(/[^ ]/g,"_"); }
+function el(t,c,x){ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; }
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/* ---------- local (per phone) UI state ---------- */
+let L = { answered:null, revealSent:false, lastMiss:0, lastRev:"", lastLog:0, cat:"", built:null, sheetOpen:false, sugg:null };
+function resetLocal(){ L = { answered:null, revealSent:false, lastMiss:0, lastRev:"", lastLog:0, cat:"", built:null, sheetOpen:false, sugg:null }; }
+
+/* ---------- host game logic ---------- */
+function score(g){ return g.score; }
+function finish(R, g){
+  // called by host once g.word is known
+  const gw = g.rev.indexOf("_")<0 && g.miss<LIVES;
+  const winner = gw ? g.guesser : g.setter;
+  g.phase="over"; g.win=winner; g.score[winner]++; g.pending=null;
+  R.setState(g);
+  R.end({ winner, text: "Kelime: " + g.word + " · Skor: " + R.nameOf("host") + " " + g.score.host + " – " + g.score.guest + " " + R.nameOf("guest") });
+}
+function afterAnswer(R, g){
+  if(g.rev.indexOf("_")<0){ g.word = g.rev; return finish(R, g); }
+  if(g.miss>=LIVES){
+    if(R.role===g.setter){ g.word = R.store.get("word",""); return finish(R, g); }
+    g.phase="reveal"; g.pending=null; R.setState(g); return;   // setter's phone (guest) sends the word
+  }
+  g.pending=null; R.setState(g);
+}
+function applyLetter(R, g, pos){
+  const l=g.pending.v; const rev=g.rev.split("");
+  pos = (Array.isArray(pos)?pos:[]).filter(i=>Number.isInteger(i) && g.pat[i]==="_" && rev[i]==="_");
+  pos.forEach(i=>rev[i]=l); g.rev=rev.join("");
+  if(pos.length) g.hits+=l; else { g.wrong+=l; g.miss++; }
+  g.log.push((pos.length?"+":"-")+l+(pos.length>1?pos.length:""));
+  afterAnswer(R, g);
+}
+function applyWord(R, g, ok){
+  const w=g.pending.v;
+  if(ok){ g.rev=w; g.log.push("+#"+w); }
+  else { g.miss=Math.min(LIVES, g.miss+g.cost); g.log.push("-#"+w); }
+  afterAnswer(R, g);
+}
+function localAnswer(R, p){ // used by the setter's phone
+  const w = R.store.get("word", null); if(!w) return null;
+  if(p.k==="l"){ const pos=[]; for(let i=0;i<w.length;i++) if(w[i]===p.v) pos.push(i); return { pos }; }
+  return { ok: w===p.v };
+}
+
+/* ---------- guest-setter answering (also retried on a timer) ---------- */
+let RR=null;
+function maybeAnswer(R, force){
+  const g=R.state; if(!g || R.isHost || R.role!==g.setter || R.ended) return;
+  if(g.phase==="play" && g.pending){
+    if(L.answered===g.pending.id && !force) return;
+    const a=localAnswer(R, g.pending); if(!a) return;
+    L.answered=g.pending.id; R.send(Object.assign({ t:"ans", id:g.pending.id }, a));
+  } else if(g.phase==="reveal"){
+    if(L.revealSent && !force) return;
+    const w=R.store.get("word",null); if(!w) return;
+    L.revealSent=true; R.send({ t:"word", w });
+  }
+}
+setInterval(()=>{ if(RR) maybeAnswer(RR, true); }, 2500);
+
+/* ---------- SVG drawing ---------- */
+function figure(miss, mood){
+  // mood: "play" | "win" | "lose"
+  const P = [
+    // 1 ground + pole
+    '<path class="part wood" d="M14 186 Q60 182 108 187"/><path class="part wood" d="M44 185 Q41 110 45 22"/>',
+    // 2 beam, brace, rope
+    '<path class="part wood" d="M43 24 Q90 20 134 25"/><path class="part wood" d="M45 56 Q60 40 74 25"/><path class="part rope" d="M128 25 Q131 38 129 50"/>',
+    // 3 head
+    '<circle class="part" cx="129" cy="67" r="17"/>',
+    // 4 body
+    '<path class="part" d="M129 84 Q127 108 129 130"/>',
+    // 5 arms
+    '<path class="part" d="M129 96 Q114 100 104 114"/><path class="part" d="M129 96 Q144 100 154 114"/>',
+    // 6 legs
+    '<path class="part" d="M129 129 Q119 145 111 162"/><path class="part" d="M129 129 Q139 145 147 162"/>'
+  ];
+  let s='<svg viewBox="0 0 200 200" aria-label="adam asmaca çizimi"><defs><filter id="hd"><feTurbulence baseFrequency=".04" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="2.2"/></filter></defs>';
+  // faint dotted preview of what is to come
+  s+='<g class="dash" fill="none" stroke-width="2" stroke-dasharray="3 6" stroke-linecap="round"><path d="M14 186 L108 187 M44 185 L45 22 L134 25 M129 25 L129 50"/><circle cx="129" cy="67" r="17"/><path d="M129 84 L129 130 M129 96 L104 114 M129 96 L154 114 M129 129 L111 162 M129 129 L147 162"/></g>';
+  s+='<g filter="url(#hd)">';
+  const shown=Math.min(miss,6);
+  const fresh = miss>L.lastMiss;
+  const happy = mood==="win";
+  for(let i=0;i<shown;i++){
+    let part=P[i];
+    if(fresh && i>=L.lastMiss) part=part.replace(/class="part/g,'pathLength="1" class="draw part');
+    s+=part;
+  }
+  s+='</g>';
+  if(happy && miss<3) s+='<g class="happy"><text x="129" y="80" text-anchor="middle" font-size="38">🥳</text></g>';
+  if(shown>=3){
+    // face, gets more worried with every miss; 7th miss = sad face with a tear
+    let face;
+    const eyeY=63;
+    if(happy) face='<path d="M120 63 q3 -4 6 0 M132 63 q3 -4 6 0" class="part" stroke-width="2.5"/><path d="M120 72 q9 9 18 0" class="part" stroke-width="2.5"/>';
+    else if(miss>=7 || mood==="lose") face='<path d="M119 60 l6 -2 M139 60 l-6 -2" class="part" stroke-width="2"/><circle cx="123" cy="'+(eyeY+1)+'" r="2" fill="#f4f0ff"/><circle cx="135" cy="'+(eyeY+1)+'" r="2" fill="#f4f0ff"/><path d="M121 77 q8 -7 16 0" class="part" stroke-width="2.5"/><path d="M121 68 q-3 6 0 8 q3 -2 0 -8z" fill="#5fb8ff"/>';
+    else if(miss>=5) face='<circle cx="123" cy="'+eyeY+'" r="2.4" fill="#f4f0ff"/><circle cx="135" cy="'+eyeY+'" r="2.4" fill="#f4f0ff"/><ellipse cx="129" cy="74" rx="3.5" ry="4" class="part" stroke-width="2.2"/><path d="M146 56 q3 5 0 7 q-3 -2 0 -7z" fill="#5fb8ff"/>';
+    else if(miss>=4) face='<circle cx="123" cy="'+eyeY+'" r="2.4" fill="#f4f0ff"/><circle cx="135" cy="'+eyeY+'" r="2.4" fill="#f4f0ff"/><path d="M122 74 h14" class="part" stroke-width="2.5"/>';
+    else face='<circle cx="123" cy="'+eyeY+'" r="2.4" fill="#f4f0ff"/><circle cx="135" cy="'+eyeY+'" r="2.4" fill="#f4f0ff"/><path d="M121 71 q8 7 16 0" class="part" stroke-width="2.5"/>';
+    s+='<g class="'+(fresh?"facein":"")+'">'+face+'<circle cx="117" cy="72" r="3" fill="#ff6f9155"/><circle cx="141" cy="72" r="3" fill="#ff6f9155"/></g>';
+  }
+  if(miss>=7) s+='<text x="168" y="52" font-size="20">💧</text>';
+  return s+'</svg>';
+}
+
+/* ---------- render helpers ---------- */
+function tileWidth(pat){
+  const longest = Math.max(...pat.split(" ").map(x=>x.length));
+  const avail = Math.min(window.innerWidth, 480) - 40;
+  return Math.max(20, Math.min(36, Math.floor((avail - (longest-1)*4)/longest)));
+}
+function wordView(g, secret, mood){
+  const box=el("div","word"); box.style.setProperty("--tw", tileWidth(g.pat)+"px");
+  let i=0;
+  const full = g.word || secret;
+  g.pat.split(" ").forEach(part=>{
+    const grp=el("div","wgrp");
+    for(let k=0;k<part.length;k++,i++){
+      const r=g.rev[i]; const t=el("div","tile");
+      const sp=el("span");
+      if(r!=="_"){ t.classList.add("on"); if(L.lastRev && L.lastRev[i]==="_") t.classList.add("fresh"); sp.textContent=r; }
+      else if(full){ sp.textContent=full[i]; t.classList.add(g.phase==="over" ? "miss" : "ghost"); }
+      t.appendChild(sp); grp.appendChild(t);
+    }
+    i++; box.appendChild(grp);
+  });
+  return box;
+}
+function logView(g){
+  const box=el("div","log");
+  const items=g.log.slice(-14);
+  items.forEach((x,k)=>{
+    const ok=x[0]==="+"; let txt=x.slice(1);
+    if(txt[0]==="#") txt="“"+txt.slice(1)+"” "+(ok?"✓":"✗");
+    else { const n=txt.slice(1); txt=txt[0]+(ok?" ✓"+(n?"×"+n:""):" ✗"); }
+    const s=el("span",ok?"y":"n",txt); if(k===items.length-1 && g.log.length>L.lastLog) s.classList.add("last");
+    box.appendChild(s);
+  });
+  return box;
+}
+
+/* ---------- setter form (built once per round) ---------- */
+function buildSetForm(R, box){
+  box.innerHTML="";
+  box.className="setwrap";
+  const t=el("div","turn me","Kelimeyi sen seçiyorsun ✍️"); box.appendChild(t);
+  const c=el("div","card");
+  c.appendChild(el("label","lbl","Gizli kelime (birden fazla kelime olabilir)"));
+  const inp=el("input","txt big"); inp.maxLength=30; inp.autocomplete="off"; inp.spellcheck=false; inp.setAttribute("autocapitalize","characters");
+  inp.placeholder="Örn. KARPUZ";
+  const prev=el("div","prev");
+  const err=el("p","err");
+  const upd=()=>{
+    const w=clean(inp.value);
+    prev.innerHTML="";
+    if(w){ prev.appendChild(wordView({pat:patOf(w), rev:patOf(w), phase:"set"}, w)); }
+    err.textContent="";
+  };
+  inp.oninput=upd;
+  const sug=el("button","btn sec","🎲 Rastgele öner");
+  sug.onclick=()=>{ let p; do{ p=BANK[Math.floor(Math.random()*BANK.length)]; }while(BANK.length>1 && p[0]===inp.value);
+    inp.value=p[0]; L.cat=p[1]; hint.value=p[1]; paint(); upd(); };
+  c.append(inp, prev, sug); box.appendChild(c);
+  const c2=el("div","card"); c2.appendChild(el("label","lbl","İpucu (isteğe bağlı)"));
+  const cats=el("div","cats");
+  const hint=el("input","txt"); hint.maxLength=24; hint.placeholder="Kategori ya da kısa ipucu"; hint.style.marginTop="10px";
+  const pills=CATS.map(k=>{ const p=el("div","pill",k); p.onclick=()=>{ hint.value = hint.value===k ? "" : k; paint(); }; cats.appendChild(p); return [k,p]; });
+  function paint(){ pills.forEach(([k,p])=>p.classList.toggle("on", hint.value.trim()===k)); }
+  hint.oninput=paint;
+  c2.append(cats, hint); box.appendChild(c2);
+  const go=el("button","btn","Kelimeyi gizle ve başlat");
+  go.onclick=()=>{
+    const w=clean(inp.value);
+    const letters=w.replace(/ /g,"");
+    if(letters.length<2){ err.textContent="En az 2 harf yaz."; return; }
+    if(w.split(" ").some(x=>x.length>14)){ err.textContent="Tek kelime en fazla 14 harf olabilir."; return; }
+    if(new Set(letters).size<2){ err.textContent="Biraz daha zor bir kelime seç 🙂"; return; }
+    R.store.set("word", w);
+    R.act({ t:"set", pat:patOf(w), hint:hint.value.trim().slice(0,24) });
+  };
+  box.append(err, go);
+  box.appendChild(el("p","note","Kelime sadece senin telefonunda saklanır, "+R.oppName+" göremez."));
+  setTimeout(()=>{ try{ inp.focus({preventScroll:true}); }catch(e){} }, 50);
+}
+
+/* ---------- whole-word sheet (persistent) ---------- */
+let sheet=null;
+function ensureSheet(R){
+  if(sheet) return sheet;
+  sheet=el("div","sheet"); const inn=el("div","in"); sheet.appendChild(inn);
+  inn.appendChild(el("h2",null,"Kelimeyi tahmin et"));
+  const info=el("p","sub"); info.style.margin="0 0 10px";
+  const inp=el("input","txt"); inp.maxLength=30; inp.autocomplete="off"; inp.spellcheck=false; inp.setAttribute("autocapitalize","characters");
+  inp.style.cssText="font-size:20px;font-weight:800;letter-spacing:2px;text-align:center";
+  const err=el("p","err");
+  const row=el("div","row"); const bC=el("button","btn sec","Vazgeç"), bG=el("button","btn","Tahmin et"); row.append(bC,bG);
+  inn.append(info, inp, err, row);
+  document.body.appendChild(sheet);
+  sheet._info=info; sheet._inp=inp; sheet._err=err;
+  bC.onclick=()=>{ L.sheetOpen=false; sheet.classList.remove("open"); inp.blur(); };
+  bG.onclick=()=>{
+    const R2=RR, g=R2 && R2.state; if(!g) return;
+    const w=clean(inp.value);
+    if(patOf(w)!==g.pat){ err.textContent="Harf sayısı tutmuyor ("+g.pat.split(" ").map(x=>x.length).join(" + ")+" harf)."; return; }
+    R2.act({ t:"word", w }); inp.value=""; err.textContent=""; L.sheetOpen=false; sheet.classList.remove("open"); inp.blur();
+  };
+  inp.onkeydown=e=>{ if(e.key==="Enter") bG.click(); };
+  inp.oninput=()=>{ err.textContent=""; };
+  return sheet;
+}
+function openSheet(R){
+  const s=ensureSheet(R); const g=R.state;
+  s._info.textContent="Yanlışsa "+g.cost+" can gider. "+g.pat.split(" ").map(x=>x.length).join(" + ")+" harf.";
+  L.sheetOpen=true; s.classList.add("open"); setTimeout(()=>s._inp.focus(),250);
+}
+
+/* ---------- game ---------- */
+Room.mount({
+  id: "adamasmaca",
+  title: "Adam Asmaca",
+  icon: "🪢",
+  tagline: "Biri kelime tutar, diğeri harf harf bulur.",
+  rules: [
+    "Bir kişi gizli bir kelime (ya da kelime grubu) tutar, isterse ipucu verir; diğeri tahmin eder.",
+    "Tahmin eden harf seçer: harf kelimede varsa geçtiği her yer açılır, yoksa adamın bir parçası çizilir.",
+    "7 yanlışta adam tamamlanır ve kelimeyi tutan kazanır; kelime ondan önce açılırsa tahmin eden kazanır.",
+    "İstersen tüm kelimeyi tek seferde tahmin edebilirsin; yanlışsa seçilen kadar can gider.",
+    "Her rövanşta roller değişir: kelimeyi tutan bu sefer tahmin eder."
+  ],
+  setup: [{ key:"cost", label:"Yanlış kelime tahmini", choices:[[1,"1 can gider"],[2,"2 can gider"]], def:2 }],
+  init(R){
+    const prev=R.state;
+    const setter=R.starter, guesser=setter==="host"?"guest":"host";
+    return { phase:"set", setter, guesser, pat:"", rev:"", hint:"", hits:"", wrong:"", miss:0, log:[], pending:null, word:null, win:null,
+      cost: R.settings.cost||2, n:0, score: prev && prev.score || {host:0,guest:0} };
+  },
+  turnOf(g){
+    if(!g || g.phase==="over") return null;
+    if(g.phase==="set" || g.phase==="reveal" || g.pending) return g.setter;
+    return g.guesser;
+  },
+  onRound(){ resetLocal(); if(sheet){ sheet.classList.remove("open"); } },
+  onAction(R, by, a){
+    const g=clone(R.state); if(!a) return;
+    if(a.t==="set"){
+      if(g.phase!=="set" || by!==g.setter) return;
+      const pat=String(a.pat||"");
+      if(!/^_+( _+)*$/.test(pat) || pat.length>30) return;
+      g.pat=pat; g.rev=pat; g.hint=String(a.hint||"").slice(0,24); g.phase="play";
+      R.setState(g); return;
+    }
+    if(a.t==="l" || a.t==="word"){
+      if(g.phase!=="play" || by!==g.guesser || g.pending) return;
+      let v;
+      if(a.t==="l"){ v=String(a.l||""); if(v.length!==1 || ALPHA.indexOf(v)<0 || g.hits.includes(v) || g.wrong.includes(v)) return; }
+      else { v=clean(a.w); if(patOf(v)!==g.pat) return; }
+      g.n++; g.pending={ id:g.n+"-"+Math.random().toString(36).slice(2,6), k:a.t==="l"?"l":"w", v };
+      if(R.role===g.setter){            // host is the setter: answer right here
+        const ans=localAnswer(R, g.pending); if(!ans) return;
+        return g.pending.k==="l" ? applyLetter(R, g, ans.pos) : applyWord(R, g, ans.ok);
+      }
+      R.setState(g); return;           // guest (setter) phone answers when it sees `pending`
+    }
+  },
+  onMessage(R, from, d){
+    if(!d) return;
+    if(R.isHost){
+      const g=R.state; if(!g || from!==g.setter || R.ended) return;
+      if(d.t==="ans" && g.phase==="play" && g.pending && d.id===g.pending.id){
+        const g2=clone(g);
+        return g2.pending.k==="l" ? applyLetter(R, g2, d.pos) : applyWord(R, g2, !!d.ok);
+      }
+      if(d.t==="word" && g.phase==="reveal"){
+        const w=clean(d.w); if(patOf(w)!==g.pat) return;
+        for(let i=0;i<w.length;i++) if(g.rev[i]!=="_" && g.rev[i]!==w[i]) return;
+        const g2=clone(g); g2.word=w; finish(R, g2);
+      }
+    }
+  },
+  render(R, el0){
+    RR=R;
+    const g=R.state; if(!g) return;
+    maybeAnswer(R, false);
+    const iSet = R.role===g.setter;
+    const key = R.round+":"+g.phase+":"+R.role;
+    if(g.phase==="set" && iSet){
+      if(L.built!==key){ L.built=key; el0.innerHTML=""; const b=el("div"); el0.appendChild(b); buildSetForm(R, b); }
+      return;
+    }
+    L.built=key;
+    el0.innerHTML="";
+    // score line
+    const sc=el("div","score");
+    const mk=r=>{ const w=el("div"); const n=el("span","who "+r,R.nameOf(r)+" "+g.score[r]); w.appendChild(n);
+      w.appendChild(el("span","role", r===g.setter ? "kelimeyi tutan" : "tahmin eden")); return w; };
+    sc.append(mk("host"), el("span","sep","–"), mk("guest"));
+    if(g.phase==="set"){
+      el0.appendChild(el("div","turn them",R.oppName+" kelime seçiyor…"));
+      el0.appendChild(sc);
+      const w=el("div","card waitbox"); w.appendChild(el("div","pen","✏️"));
+      w.appendChild(el("p","sub","Kelime hazır olunca harf tahmin etmeye başlayacaksın. Bu turda tahmin eden sensin!")).style.margin="12px 0 0";
+      el0.appendChild(w);
+      return;
+    }
+    const over = g.phase==="over";
+    const waiting = !!g.pending || g.phase==="reveal";
+    const myTurn = !over && !waiting && R.role===g.guesser;
+    let tt, cls;
+    if(over){ cls="them"; tt = g.win===g.guesser ? (R.role===g.guesser ? "Buldun! 🎉" : R.nameOf(g.guesser)+" buldu!") : (R.role===g.setter ? "Kelimeni bulamadı 😎" : "Canlar bitti 😢"); }
+    else if(waiting){ cls = iSet ? "me" : "them"; tt = iSet ? "Cevap gönderiliyor…" : R.nameOf(g.setter)+" bakıyor…"; }
+    else if(myTurn){ cls="me"; tt="Sıra sende, bir harf seç"; }
+    else { cls="them"; tt=R.nameOf(g.guesser)+" tahmin ediyor…"; }
+    el0.appendChild(el("div","turn "+cls, tt));
+    el0.appendChild(sc);
+    // stage: drawing + lives + wrong letters
+    const st=el("div","stage");
+    const fig=el("div"); const mood = over ? (g.win===g.guesser?"win":"lose") : "play";
+    fig.innerHTML=figure(g.miss, mood); st.appendChild(fig);
+    const lv=el("div","lives");
+    lv.appendChild(el("span","lbl2","Can: "+(LIVES-g.miss)+"/"+LIVES));
+    const h=el("div","hearts"); for(let i=0;i<LIVES;i++){ const s=el("span", i<LIVES-g.miss ? "" : "off", "❤️"); h.appendChild(s); } lv.appendChild(h);
+    if(g.wrong){ lv.appendChild(el("span","lbl2","Yanlış harfler")); const wr=el("div","wrong"); g.wrong.split("").forEach(c=>wr.appendChild(el("span",null,c))); lv.appendChild(wr); }
+    st.appendChild(lv); el0.appendChild(st);
+    if(g.hint){ const hr=el("div","hintrow"); hr.appendChild(el("span","hintb","💡 "+g.hint)); el0.appendChild(hr); }
+    const secret = iSet ? R.store.get("word", null) : null;
+    el0.appendChild(wordView(g, secret, mood));
+    if(iSet && !over) el0.appendChild(el("p","secret", secret ? "Soluk harfler henüz bulunmadı · sadece sen görüyorsun" : "Kelime bu telefonda bulunamadı."));
+    // keyboard
+    const kb=el("div","kb"+(myTurn?"":" off"));
+    ROWS.forEach(r=>{ const row=el("div","kr");
+      r.split("").forEach(c=>{
+        const b=el("button","key",c);
+        if(g.hits.includes(c)) b.classList.add("ok"); else if(g.wrong.includes(c)) b.classList.add("no");
+        if(g.pending && g.pending.k==="l" && g.pending.v===c) b.classList.add("wait");
+        if(myTurn && !g.hits.includes(c) && !g.wrong.includes(c)) b.onclick=()=>{ b.classList.add("wait"); R.act({ t:"l", l:c }); };
+        row.appendChild(b); });
+      kb.appendChild(row); });
+    el0.appendChild(kb);
+    if(R.role===g.guesser && !over){
+      const ac=el("div","actions"); const bw=el("button","btn sec","🧠 Kelimeyi tahmin et"); bw.disabled=!myTurn;
+      bw.onclick=()=>openSheet(R); ac.appendChild(bw); el0.appendChild(ac);
+    }
+    if(iSet && !over) el0.appendChild(el("p","note", R.nameOf(g.guesser)+" harf seçtikçe telefonun otomatik cevap veriyor."));
+    if(g.log.length) el0.appendChild(logView(g));
+    if(sheet && (!myTurn) && L.sheetOpen){ L.sheetOpen=false; sheet.classList.remove("open"); }
+    L.lastMiss=g.miss; L.lastRev=g.rev; L.lastLog=g.log.length;
+  }
+});
+})();
+</script>
+</body>
+</html>

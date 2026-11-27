@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Sudoku</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.sd{user-select:none;-webkit-user-select:none}
+.sd-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.sd-chip{background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;color:var(--mute);white-space:nowrap}
+.sd-chip b{color:var(--text);font-variant-numeric:tabular-nums}
+.sd-chip.err b{color:#ff7a7a}
+.sd-bars{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:16px;padding:10px 12px;margin-bottom:12px;display:grid;gap:8px}
+.sd-bar{display:grid;grid-template-columns:62px 1fr 64px;align-items:center;gap:8px;font-size:13px}
+.sd-bar .nm{font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sd-bar .tr{height:10px;border-radius:999px;background:#0004;overflow:hidden;position:relative}
+.sd-bar .fl{height:100%;width:0;border-radius:999px;transition:width .45s cubic-bezier(.3,1.4,.5,1)}
+.sd-bar .vl{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sd-bar .vl em{font-style:normal;color:#ff7a7a}
+.fl.host{background:linear-gradient(90deg,var(--p1),#ffa3b8)} .fl.guest{background:linear-gradient(90deg,var(--p2),#a8dcff)}
+.fl.team{background:linear-gradient(90deg,var(--p1),var(--acc2),var(--p2))}
+.sd-split{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.sd-split span b{font-weight:800}
+.sgrid{display:grid;grid-template-columns:repeat(9,1fr);width:100%;max-width:440px;aspect-ratio:1;margin:0 auto;background:#15112a;
+  border:2.5px solid #cbbcff;border-radius:12px;overflow:hidden;box-shadow:0 12px 34px #0007}
+.sc{position:relative;display:flex;align-items:center;justify-content:center;border-right:1px solid #3a3160;border-bottom:1px solid #3a3160;
+  font-size:clamp(19px,6vw,26px);font-weight:600;color:#e8e1ff;cursor:pointer;transition:background .15s;font-variant-numeric:tabular-nums}
+.sc.br{border-right:2.5px solid #cbbcff} .sc.bb{border-bottom:2.5px solid #cbbcff}
+.sc.c8{border-right:0} .sc.r8{border-bottom:0}
+.sc.g{color:#fff;font-weight:800;background:#ffffff09}
+.sc.hl{background:#ffffff14} .sc.g.hl{background:#ffffff1c}
+.sc.same{background:#ffb86b38}
+.sc.sel{background:#ff6f9155;box-shadow:inset 0 0 0 2px var(--acc)}
+.sc.u{color:#ffd9a8}
+.sc.oh{color:var(--p1)} .sc.og{color:var(--p2)}
+.sc.oh::after,.sc.og::after{content:"";position:absolute;inset:0;pointer-events:none}
+.sc.oh::after{background:#ff6f9118} .sc.og::after{background:#5fb8ff18}
+.sc.bad{color:#ff5c5c;background:#ff3b3b2a}
+.sc.pend{opacity:.6}
+.sc .v{display:block;line-height:1}
+.sc .v.in{animation:pop .22s ease}
+.sc .nt{position:absolute;inset:1px;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);font-size:clamp(8px,2.4vw,11px);
+  font-weight:700;color:#bfb4ea;line-height:1;pointer-events:none}
+.sc .nt i{font-style:normal;display:flex;align-items:center;justify-content:center;visibility:hidden}
+.sc .nt i.on{visibility:visible}
+.sc .nt i.mt{color:var(--acc2)}
+.sc.shake{animation:shk .38s ease}
+@keyframes shk{20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+.sc.flash{animation:fls .7s ease}
+@keyframes fls{30%{background:#4fd1a566}}
+.sd-tools{display:flex;gap:8px;margin:12px auto 8px;max-width:440px}
+.sd-tool{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 6px;border-radius:14px;background:var(--card2);border:1px solid var(--line);
+  color:var(--text);font-weight:700;font-size:14px;cursor:pointer;font-family:inherit}
+.sd-tool:active{transform:scale(.96)}
+.sd-tool.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#1a0f1f;border-color:transparent}
+.sd-tool .ic{font-size:17px}
+.sd-pad{display:grid;grid-template-columns:repeat(9,1fr);gap:5px;max-width:440px;margin:0 auto}
+.sd-k{position:relative;height:58px;border-radius:13px;border:1px solid var(--line);background:linear-gradient(180deg,#342b58,#251f42);color:#fff;
+  font-size:25px;font-weight:800;cursor:pointer;font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0;
+  transition:transform .08s,opacity .2s}
+.sd-k:active{transform:scale(.9);background:#ff6f9155}
+.sd-k small{font-size:10px;font-weight:700;color:var(--mute);margin-top:1px}
+.sd-k.done{opacity:.22;pointer-events:none}
+.sd.notes .sd-k{color:var(--acc2)}
+.sd-msg{text-align:center;font-size:13px;color:var(--mute);margin-top:10px;min-height:18px}
+.sd.over .sgrid{filter:saturate(.85)}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+"use strict";
+/* ================= generator ================= */
+function rng(seed){ let a=seed>>>0; return ()=>{ a=(a+0x6D2B79F5)>>>0; let t=a; t=Math.imul(t^(t>>>15),t|1); t^=t+Math.imul(t^(t>>>7),t|61); return ((t^(t>>>14))>>>0)/4294967296; }; }
+const ROW=[],COL=[],BOX=[],PEERS=[];
+for(let i=0;i<81;i++){ ROW[i]=Math.floor(i/9); COL[i]=i%9; BOX[i]=Math.floor(ROW[i]/3)*3+Math.floor(COL[i]/3); }
+for(let i=0;i<81;i++){ PEERS[i]=[]; for(let j=0;j<81;j++) if(j!==i && (ROW[j]===ROW[i]||COL[j]===COL[i]||BOX[j]===BOX[i])) PEERS[i].push(j); }
+const BITS=[]; for(let m=0;m<512;m++){ let c=0,x=m; while(x){ x&=x-1; c++; } BITS[m]=c; }
+// count solutions of grid (Int8Array 0=empty) up to `limit`; optional rand → fills grid with first solution in random order
+function solve(grid, limit, rand){
+  const r=new Int32Array(9), c=new Int32Array(9), b=new Int32Array(9);
+  for(let i=0;i<81;i++){ const v=grid[i]; if(v){ const m=1<<(v-1); if((r[ROW[i]]|c[COL[i]]|b[BOX[i]])&m) return 0; r[ROW[i]]|=m; c[COL[i]]|=m; b[BOX[i]]|=m; } }
+  let count=0, nodes=0;
+  function rec(){
+    if(++nodes>200000) return true;   // safety cap
+    let best=-1, bestMask=0, bestN=10;
+    for(let i=0;i<81;i++){ if(grid[i]) continue; const m=~(r[ROW[i]]|c[COL[i]]|b[BOX[i]])&511; const n=BITS[m];
+      if(n<bestN){ bestN=n; best=i; bestMask=m; if(n<=1) break; } }
+    if(best<0){ count++; return count>=limit; }
+    if(bestN===0) return false;
+    const ds=[]; for(let d=0;d<9;d++) if(bestMask&(1<<d)) ds.push(d);
+    if(rand) for(let k=ds.length-1;k>0;k--){ const j=Math.floor(rand()*(k+1)); [ds[k],ds[j]]=[ds[j],ds[k]]; }
+    const R_=ROW[best], C_=COL[best], B_=BOX[best];
+    for(const d of ds){ const m=1<<d; grid[best]=d+1; r[R_]|=m; c[C_]|=m; b[B_]|=m;
+      if(rec()) { if(rand) return true; r[R_]&=~m; c[C_]&=~m; b[B_]&=~m; grid[best]=0; return true; }
+      r[R_]&=~m; c[C_]&=~m; b[B_]&=~m; grid[best]=0; }
+    return false;
+  }
+  rec();
+  return nodes>200000 ? limit : count;   // treat a blown cap as "not unique"
+}
+const TARGET={ kolay:40, orta:32, zor:26 };
+function generate(diff, seed){
+  const rand=rng(seed), t0=Date.now();
+  const sol=new Int8Array(81); solve(sol,1,rand);
+  const puz=Int8Array.from(sol); let clues=81;
+  const order=[]; for(let i=0;i<41;i++) order.push(i);
+  for(let k=order.length-1;k>0;k--){ const j=Math.floor(rand()*(k+1)); [order[k],order[j]]=[order[j],order[k]]; }
+  const target=TARGET[diff]||32;
+  for(const i of order){
+    if(clues<=target || Date.now()-t0>900) break;
+    const j=80-i, vi=puz[i], vj=puz[j];
+    puz[i]=0; puz[j]=0;
+    const lost = i===j ? 1 : 2;
+    if(solve(Int8Array.from(puz),2)===1) clues-=lost; else { puz[i]=vi; puz[j]=vj; }
+  }
+  if(diff==="zor"){   // second pass, single cells (breaks symmetry a little) to get closer to the target
+    const rest=[]; for(let i=0;i<81;i++) if(puz[i]) rest.push(i);
+    for(let k=rest.length-1;k>0;k--){ const j=Math.floor(rand()*(k+1)); [rest[k],rest[j]]=[rest[j],rest[k]]; }
+    for(const i of rest){ if(clues<=target || Date.now()-t0>900) break; const v=puz[i]; puz[i]=0;
+      if(solve(Int8Array.from(puz),2)===1) clues--; else puz[i]=v; }
+  }
+  return { p: Array.from(puz).join(""), s: Array.from(sol).join(""), clues, ms: Date.now()-t0 };
+}
+window.__sudokuGen = { generate, solve };
+
+/* ================= helpers ================= */
+const clone = o => JSON.parse(JSON.stringify(o));
+const fmt = ms => { const s=Math.max(0,Math.floor(ms/1000)); const h=Math.floor(s/3600), m=Math.floor(s/60)%60, x=s%60; return (h? h+":"+String(m).padStart(2,"0") : m)+":"+String(x).padStart(2,"0"); };
+const DIFF_TR = { kolay:"Kolay", orta:"Orta", zor:"Zor" };
+const setCh = (s,i,ch) => s.slice(0,i)+ch+s.slice(i+1);
+
+/* ================= local (per phone) ================= */
+let L = null;        // { key, board, m, notes[81], sel, notesMode, start, pend:{i:{d,t}}, lastBad, sentAt, endAt }
+let D = null;        // DOM refs
+let tick = null;
+
+function local(R){
+  const g=R.state, key=R.round+"|"+g.p;
+  if(L && L.key===key) return L;
+  const st=R.store.get("loc", null);
+  const ok = st && st.key===key;
+  L = { key,
+    board: ok ? st.board : g.p, m: ok ? st.m : 0,
+    notes: ok ? st.notes : Array(81).fill(0),
+    start: ok ? st.start : Date.now(),
+    sel: -1, notesMode:false, pend:{}, lastBad: g.bad ? g.bad.k : 0, sentAt:0, endAt:0, prevB: g.b || null };
+  save(R);
+  return L;
+}
+function save(R){ R.store.set("loc", { key:L.key, board:L.board, m:L.m, notes:L.notes, start:L.start }); }
+function viewBoard(R){
+  const g=R.state;
+  if(g.mode==="race") return L.board;
+  let b=g.b; for(const i in L.pend){ if(b[i]==="0") b=setCh(b,+i,String(L.pend[i].d)); }
+  return b;
+}
+function correctCount(g, b){ let n=0; for(let i=0;i<81;i++) if(g.p[i]==="0" && b[i]!=="0" && b[i]===g.s[i]) n++; return n; }
+
+/* ================= DOM ================= */
+function build(R, el){
+  el.innerHTML="";
+  const root=document.createElement("div"); root.className="sd";
+  root.innerHTML =
+    '<div class="sd-head"><span class="sd-chip md"></span><span class="sd-chip">⏱ <b class="tm">0:00</b></span><span class="sd-chip err">✗ <b class="er">0</b></span></div>'+
+    '<div class="sd-bars"></div>'+
+    '<div class="sgrid"></div>'+
+    '<div class="sd-tools"><button class="sd-tool t-er"><span class="ic">⌫</span>Sil</button><button class="sd-tool t-nt"><span class="ic">✏️</span>Not: <span class="ntv">Kapalı</span></button></div>'+
+    '<div class="sd-pad"></div><div class="sd-msg"></div>';
+  el.appendChild(root);
+  D={ root, el, md:root.querySelector(".md"), tm:root.querySelector(".tm"), er:root.querySelector(".er"), bars:root.querySelector(".sd-bars"),
+      grid:root.querySelector(".sgrid"), pad:root.querySelector(".sd-pad"), msg:root.querySelector(".sd-msg"),
+      tEr:root.querySelector(".t-er"), tNt:root.querySelector(".t-nt"), ntv:root.querySelector(".ntv"), cells:[], vals:[], notes:[], keys:[], cnt:[], key:L.key, mode:R.state.mode };
+  for(let i=0;i<81;i++){
+    const c=document.createElement("div");
+    c.className="sc"+(COL[i]%3===2&&COL[i]<8?" br":"")+(ROW[i]%3===2&&ROW[i]<8?" bb":"")+(COL[i]===8?" c8":"")+(ROW[i]===8?" r8":"");
+    const v=document.createElement("span"); v.className="v";
+    const nt=document.createElement("div"); nt.className="nt"; const ns=[];
+    for(let d=1;d<=9;d++){ const x=document.createElement("i"); x.textContent=d; nt.appendChild(x); ns.push(x); }
+    c.append(v,nt);
+    c.addEventListener("pointerdown", e=>{ e.preventDefault(); if(!R.state) return; local(R); L.sel = i; update(R); });
+    c.addEventListener("animationend", ()=>c.classList.remove("shake","flash"));
+    D.grid.appendChild(c); D.cells.push(c); D.vals.push(v); D.notes.push(ns);
+  }
+  for(let d=1;d<=9;d++){
+    const k=document.createElement("button"); k.className="sd-k"; k.innerHTML=d+"<small></small>";
+    k.addEventListener("click", ()=>press(R,d));
+    D.pad.appendChild(k); D.keys.push(k); D.cnt.push(k.querySelector("small"));
+  }
+  D.tEr.onclick=()=>erase(R);
+  D.tNt.onclick=()=>{ local(R); L.notesMode=!L.notesMode; update(R); };
+  // bars
+  const g=R.state;
+  const bar=(cls,name)=>{ const r=document.createElement("div"); r.className="sd-bar";
+    r.innerHTML='<span class="nm"></span><div class="tr"><div class="fl '+cls+'"></div></div><span class="vl"></span>';
+    r.querySelector(".nm").textContent=name; D.bars.appendChild(r); return { fl:r.querySelector(".fl"), vl:r.querySelector(".vl"), nm:r.querySelector(".nm") }; };
+  if(g.mode==="race"){ D.bMe=bar(R.role,"Sen"); D.bMe.nm.classList.add("who",R.role); D.bOp=bar(R.other,R.oppName); D.bOp.nm.classList.add("who",R.other); }
+  else { D.bTeam=bar("team","Takım"); const sp=document.createElement("div"); sp.className="sd-split";
+    sp.innerHTML='<span class="who host"></span><span class="who guest"></span>'; D.bars.appendChild(sp); D.split=sp; }
+  clearInterval(tick); tick=setInterval(()=>{ if(D && L && document.body.contains(D.root)){ timer(R); if(L.msgUntil && L.msgUntil<Date.now()){ L.msgUntil=0; update(R); } } }, 1000);
+}
+function timer(R){
+  if(R.ended && !L.endAt) L.endAt=Date.now();
+  D.tm.textContent=fmt((L.endAt||Date.now())-L.start);
+}
+
+/* ================= input ================= */
+function canEdit(R){ if(!R.state || R.ended) return false; local(R); return true; }
+function press(R, d){
+  if(!canEdit(R)) return;
+  const g=R.state, i=L.sel; if(i<0){ R.toast("Önce bir kare seç"); return; }
+  if(g.p[i]!=="0") return;
+  const b=viewBoard(R);
+  const filledOk = b[i]!=="0" && b[i]===g.s[i];
+  if(filledOk) return;
+  if(L.notesMode){
+    if(b[i]!=="0") return;
+    L.notes[i]^=1<<(d-1); save(R); update(R); return;
+  }
+  if(b[i]===String(d)) return;
+  const right = g.s[i]===String(d);
+  if(g.mode==="race"){
+    L.board=setCh(L.board,i,String(d));
+    if(!right){ L.m++; shake(i); R.buzz(80); }
+    else afterRight(R,i,d,L.board);
+    save(R); update(R); report(R, true);
+  } else {
+    if(!right){ shake(i); R.buzz(80); L.lastBadLocal=Date.now(); R.act({t:"put", i, d}); update(R); return; }
+    L.pend[i]={d, t:Date.now()};
+    afterRight(R,i,d,viewBoard(R));
+    update(R); R.act({t:"put", i, d});
+  }
+}
+function afterRight(R,i,d,b){
+  const m=1<<(d-1); L.notes[i]=0; for(const j of PEERS[i]) L.notes[j]&=~m; save(R);
+  // flash completed units
+  const units=[[],[],[]];
+  for(let j=0;j<81;j++){ if(ROW[j]===ROW[i]) units[0].push(j); if(COL[j]===COL[i]) units[1].push(j); if(BOX[j]===BOX[i]) units[2].push(j); }
+  const g=R.state;
+  for(const u of units) if(u.every(j=>b[j]===g.s[j])) u.forEach((j,k)=>setTimeout(()=>{ const c=D.cells[j]; c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); }, k*35));
+  R.buzz(15);
+}
+function shake(i){ const c=D.cells[i]; c.classList.remove("shake"); void c.offsetWidth; c.classList.add("shake"); }
+function erase(R){
+  if(!canEdit(R)) return;
+  const g=R.state, i=L.sel; if(i<0 || g.p[i]!=="0") return;
+  if(g.mode==="race" && L.board[i]!=="0" && L.board[i]!==g.s[i]){ L.board=setCh(L.board,i,"0"); save(R); update(R); return; }
+  if(L.notes[i]){ L.notes[i]=0; save(R); update(R); }
+}
+function report(R, now){
+  const g=R.state; if(g.mode!=="race" || R.ended) return;
+  const n=correctCount(g,L.board), me=g.prog[R.role];
+  if(me.n===n && me.m===L.m) return;
+  const t=Date.now(); if(!now && t-L.sentAt<1500) return; L.sentAt=t;
+  setTimeout(()=>R.act({t:"prog", n, m:L.m}), 0);
+}
+
+/* ================= update ================= */
+function update(R){
+  const g=R.state;
+  // drop pending entries that the host applied or that timed out
+  if(g.mode==="coop") for(const i in L.pend){ if(g.b[i]!=="0" || Date.now()-L.pend[i].t>2500) delete L.pend[i]; }
+  const b=viewBoard(R), sel=L.sel, sv = sel>=0 ? b[sel] : "0";
+  D.root.classList.toggle("notes", L.notesMode); D.root.classList.toggle("over", !!R.ended);
+  D.tNt.classList.toggle("on", L.notesMode); D.ntv.textContent = L.notesMode ? "Açık" : "Kapalı";
+  const counts=Array(10).fill(0);
+  for(let i=0;i<81;i++){
+    const v=b[i], given=g.p[i]!=="0", bad = v!=="0" && v!==g.s[i];
+    if(v!=="0" && !bad) counts[+v]++;
+    const c=D.cells[i];
+    const peer = sel>=0 && i!==sel && (ROW[i]===ROW[sel]||COL[i]===COL[sel]||BOX[i]===BOX[sel]);
+    let cls = "sc"+(COL[i]%3===2&&COL[i]<8?" br":"")+(ROW[i]%3===2&&ROW[i]<8?" bb":"")+(COL[i]===8?" c8":"")+(ROW[i]===8?" r8":"");
+    if(given) cls+=" g";
+    else if(v!=="0"){
+      if(bad) cls+=" bad";
+      else if(g.mode==="coop"){ const o = g.o[i]!=="." ? g.o[i] : (R.role==="host"?"h":"g"); cls+=" o"+o; if(L.pend[i]) cls+=" pend"; }
+      else cls+=" u";
+    }
+    if(i===sel) cls+=" sel"; else if(sv!=="0" && v===sv) cls+=" same"; else if(peer) cls+=" hl";
+    for(const k of ["shake","flash"]) if(c.classList.contains(k)) cls+=" "+k;
+    if(c.className!==cls) c.className=cls;
+    const vt = v==="0" ? "" : v;
+    if(D.vals[i].textContent!==vt){ D.vals[i].textContent=vt; D.vals[i].classList.remove("in"); if(vt){ void D.vals[i].offsetWidth; D.vals[i].classList.add("in"); } }
+    const nm = v==="0" ? L.notes[i] : 0;
+    for(let d=0;d<9;d++){ const on=!!(nm&(1<<d)); const x=D.notes[i][d]; if(x.classList.contains("on")!==on) x.classList.toggle("on",on);
+      const mt = on && sv!=="0" && +sv===d+1; if(x.classList.contains("mt")!==mt) x.classList.toggle("mt",mt); }
+  }
+  for(let d=1;d<=9;d++){ const left=9-counts[d]; D.cnt[d-1].textContent = left>0 ? left : ""; D.keys[d-1].classList.toggle("done", left<=0); }
+  // header
+  D.md.textContent = (g.mode==="race" ? "🏁 Yarış" : "💞 Birlikte")+" · "+DIFF_TR[g.diff];
+  const E=g.E;
+  if(g.mode==="race"){
+    const n=correctCount(g,L.board), op=g.prog[R.other];
+    D.er.textContent=L.m;
+    D.bMe.fl.style.width=(100*n/E)+"%"; D.bMe.vl.innerHTML="%"+Math.round(100*n/E)+(L.m?" <em>✗"+L.m+"</em>":"");
+    D.bOp.fl.style.width=(100*op.n/E)+"%"; D.bOp.vl.innerHTML="%"+Math.round(100*op.n/E)+(op.m?" <em>✗"+op.m+"</em>":"");
+    D.bOp.nm.textContent=R.oppName;
+    D.msg.textContent = R.ended ? (g.fin ? (g.fin.by===R.role ? "İlk sen bitirdin! 🎉" : R.oppName+" önce bitirdi.") : "")
+      : "Aynı bulmaca ikinizde de var. Rakibin rakamlarını göremezsin.";
+    if(!R.ended) report(R,false);
+  } else {
+    let n=0, h=0, gu=0; for(let i=0;i<81;i++){ if(g.p[i]==="0" && g.b[i]!=="0"){ n++; if(g.o[i]==="h") h++; else gu++; } }
+    D.er.textContent=g.m;
+    D.bTeam.fl.style.width=(100*n/E)+"%"; D.bTeam.vl.textContent=n+"/"+E;
+    D.split.children[0].innerHTML=""; D.split.children[0].append(R.nameOf("host")+": ", Object.assign(document.createElement("b"),{textContent:h}));
+    D.split.children[1].innerHTML=""; D.split.children[1].append(R.nameOf("guest")+": ", Object.assign(document.createElement("b"),{textContent:gu}));
+    // partner's wrong guess → shake that cell here too
+    if(g.bad && g.bad.k!==L.lastBad){ L.lastBad=g.bad.k; if(g.bad.by!==R.role){ shake(g.bad.i); L.msgUntil=Date.now()+2500; D.msg.textContent=R.oppName+" yanlış denedi 🙈"; } }
+    else if(!(L.msgUntil>Date.now())) D.msg.textContent = R.ended ? "Birlikte çözdünüz! 💞" : "Aynı tahtayı birlikte dolduruyorsunuz, sıra yok.";
+    // notes: clear notes that became filled by partner
+    if(L.prevB!==g.b){ if(L.prevB) for(let i=0;i<81;i++) if(L.prevB[i]==="0" && g.b[i]!=="0"){ const m=1<<(+g.b[i]-1); L.notes[i]=0; for(const j of PEERS[i]) L.notes[j]&=~m; } L.prevB=g.b; save(R); }
+  }
+  timer(R);
+}
+
+/* ================= game ================= */
+Room.mount({
+  id: "sudoku",
+  title: "Sudoku",
+  icon: "🧩",
+  tagline: "Aynı bulmacada yarışın ya da tek tahtayı birlikte çözün.",
+  rules: [
+    "Her satıra, her sütuna ve her 3×3 kutuya 1'den 9'a kadar rakamlar birer kez yazılır.",
+    "Yarış: ikinize de aynı bulmaca gelir. Rakibin rakamlarını değil, sadece ne kadar ilerlediğini ve hata sayısını görürsün. Doğru bitiren ilk kişi kazanır.",
+    "Birlikte: tek tahtayı aynı anda, sıra beklemeden doldurursunuz. Her rakam koyanın rengiyle görünür.",
+    "Yanlış rakam hata sayılır; yarışta kırmızı kalır, birlikte modunda kabul edilmez. Hata yüzünden kaybedilmez.",
+    "✏️ Not modunda karelere küçük aday rakamlar yazabilirsin; notlar sadece sende görünür."
+  ],
+  setup: [
+    { key:"mode", label:"Mod", choices:[["race","🏁 Yarış"],["coop","💞 Birlikte"]], def:"race" },
+    { key:"diff", label:"Zorluk", choices:[["kolay","Kolay"],["orta","Orta"],["zor","Zor"]], def:"orta" }
+  ],
+  init(R){
+    const prev=R.state, mode=R.settings.mode==="coop"?"coop":"race", diff=TARGET[R.settings.diff]?R.settings.diff:"orta";
+    const seed=(Math.random()*4294967296)>>>0;
+    const { p, s } = generate(diff, seed);
+    let E=0; for(const ch of p) if(ch==="0") E++;
+    const score = prev && prev.score ? prev.score : { host:0, guest:0, coop:0 };
+    const g = { mode, diff, p, s, E, t0:Date.now(), fin:null, score };
+    if(mode==="race") g.prog = { host:{n:0,m:0}, guest:{n:0,m:0} };
+    else { g.b=p; g.o=".".repeat(81); g.m=0; g.bad=null; }
+    return g;
+  },
+  onRound(R){ L=null; setTimeout(()=>R.render(),0); },
+  onAction(R, by, a){
+    const g0=R.state; if(!g0 || g0.fin || !a) return;
+    if(g0.mode==="race" && a.t==="prog"){
+      const n=a.n, m=a.m;
+      if(!Number.isInteger(n) || n<0 || n>g0.E || !Number.isInteger(m) || m<0 || m>9999) return;
+      const g=clone(g0); g.prog[by]={n,m};
+      if(n===g.E){
+        g.fin={ by, ms:Date.now()-g.t0, m }; g.score[by]++; R.setState(g);
+        R.end({ winner:by, text: R.nameOf(by)+" "+fmt(g.fin.ms)+" sürede, "+m+" hatayla bitirdi. Skor: "+R.nameOf("host")+" "+g.score.host+" – "+g.score.guest+" "+R.nameOf("guest") });
+        return;
+      }
+      R.setState(g); return;
+    }
+    if(g0.mode==="coop" && a.t==="put"){
+      const i=a.i, d=a.d;
+      if(!Number.isInteger(i) || i<0 || i>80 || !Number.isInteger(d) || d<1 || d>9) return;
+      if(g0.p[i]!=="0" || g0.b[i]!=="0") return;
+      const g=clone(g0);
+      if(g.s[i]!==String(d)){ g.m++; g.bad={ i, by, k:(g0.bad?g0.bad.k:0)+1 }; R.setState(g); return; }
+      g.b=setCh(g.b,i,String(d)); g.o=setCh(g.o,i,by[0]);
+      if(g.b===g.s){
+        let h=0,gu=0; for(let j=0;j<81;j++){ if(g.o[j]==="h") h++; else if(g.o[j]==="g") gu++; }
+        g.fin={ by:null, ms:Date.now()-g.t0 }; g.score.coop++; R.setState(g);
+        R.end({ winner:null, text:"Birlikte çözdünüz! 💞 Süre "+fmt(g.fin.ms)+" · "+g.m+" hata · "+R.nameOf("host")+" "+h+", "+R.nameOf("guest")+" "+gu+" kare. Toplam "+g.score.coop+" bulmaca." });
+        return;
+      }
+      R.setState(g);
+    }
+  },
+  render(R, el){
+    const g=R.state; if(!g) return;
+    local(R);
+    if(!D || D.key!==L.key || D.el!==el || !el.contains(D.root) || D.mode!==g.mode) build(R, el);
+    update(R);
+  }
+});
+})();
+</script>
+</body>
+</html>

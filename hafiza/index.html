@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Hafıza Kartları</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.hz-top{display:flex;gap:10px;margin-bottom:10px}
+.hz-pl{flex:1;min-width:0;background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:9px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;transition:box-shadow .3s,border-color .3s,transform .3s}
+.hz-pl .nm{font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hz-pl .ct{font-size:24px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1}
+.hz-pl .ct small{font-size:12px;font-weight:600;color:var(--mute);margin-left:2px}
+.hz-pl.host .nm,.hz-pl.host .ct{color:var(--p1)} .hz-pl.guest .nm,.hz-pl.guest .ct{color:var(--p2)}
+.hz-pl.on.host{border-color:var(--p1);box-shadow:0 0 18px #ff6f9155;transform:translateY(-1px)}
+.hz-pl.on.guest{border-color:var(--p2);box-shadow:0 0 18px #5fb8ff55;transform:translateY(-1px)}
+.hz-pl .ct.bump{animation:bump .5s ease}
+@keyframes bump{40%{transform:scale(1.5)}}
+.hz-turn{margin-bottom:10px;padding:10px 12px;font-size:16px;min-height:44px}
+.hz-turn.miss{background:var(--card2);color:var(--warn);border:1px solid #ffd16655;animation:none}
+.hz-turn.hit{background:linear-gradient(90deg,var(--ok),#7be3c0);color:#0d2a20;animation:none}
+.hz-board{display:grid;gap:7px;margin:0 auto;max-width:440px;touch-action:manipulation}
+.hz-c{position:relative;aspect-ratio:3/4;perspective:700px;cursor:pointer;user-select:none;-webkit-user-select:none}
+.hz-in{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.3,1.35,.5,1)}
+.hz-c.up .hz-in{transform:rotateY(180deg)}
+.hz-c:not(.up):active .hz-in{transform:scale(.93)}
+.hz-f{position:absolute;inset:0;border-radius:12px;backface-visibility:hidden;-webkit-backface-visibility:hidden;display:flex;align-items:center;justify-content:center}
+.hz-back{background:radial-gradient(circle at 30% 25%,#ffffff22,transparent 45%),linear-gradient(135deg,#6a3fa0,#3b2a78 55%,#2a2160);
+  border:1px solid #8a6cd055;box-shadow:0 4px 10px #0006,inset 0 0 0 3px #ffffff10}
+.hz-back::before{content:"";position:absolute;inset:6px;border-radius:8px;border:1.5px dashed #ffffff22;
+  background:repeating-linear-gradient(45deg,#ffffff07 0 6px,transparent 6px 12px)}
+.hz-back::after{content:"♥";position:relative;font-size:var(--bk,20px);color:#ffb86b;opacity:.55;text-shadow:0 0 10px #ff6f9166}
+.hz-face{transform:rotateY(180deg);background:linear-gradient(180deg,#fff9f2,#f1e6ff);border:2px solid #ffffff;box-shadow:0 4px 12px #0007;
+  font-size:var(--fs,34px);line-height:1;transition:opacity .6s,filter .6s,border-color .4s,background .4s}
+.hz-c.own .hz-face{filter:saturate(.75) brightness(.78)}
+.hz-c.own .hz-face>span{opacity:.75;transform:scale(.86)}
+.hz-c.own.host .hz-face{border-color:var(--p1);background:linear-gradient(180deg,#ffd6e0,#ff9fb7)}
+.hz-c.own.guest .hz-face{border-color:var(--p2);background:linear-gradient(180deg,#d6ecff,#93cdff)}
+.hz-c.own .hz-in{cursor:default}
+.hz-c.glow .hz-face{animation:glow2 1.3s ease;filter:none}
+.hz-c.glow .hz-face>span{opacity:1;transform:none}
+.hz-face>span{display:block;transition:opacity .6s,transform .6s}
+.hz-c.glow.host{--gc:#ff6f91} .hz-c.glow.guest{--gc:#5fb8ff}
+@keyframes glow2{0%{box-shadow:0 0 0 0 var(--gc)}30%{box-shadow:0 0 26px 8px var(--gc);transform:rotateY(180deg) scale(1.1)}100%{box-shadow:0 4px 12px #0007;transform:rotateY(180deg) scale(1)}}
+.hz-c.bad .hz-face{animation:shake .45s ease .45s}
+@keyframes shake{20%,60%{transform:rotateY(180deg) translateX(-4px)}40%,80%{transform:rotateY(180deg) translateX(4px)}}
+.hz-c.dis{pointer-events:none}
+.hz-foot{text-align:center;color:var(--mute);font-size:13px;margin-top:12px}
+.hz-foot b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const SETS = {
+  emo:  ["😀","😎","🥳","😍","🤩","😜","🤠","👻","🤖","👽","🎃","🦄","🌈","⭐","🔥","🎈","🎁","💎"],
+  hay:  ["🐶","🐱","🐭","🐹","🐰","🦊","🐻","🐼","🐨","🐯","🦁","🐮","🐷","🐸","🐵","🐔","🐧","🦉"],
+  yem:  ["🍎","🍌","🍇","🍓","🍒","🍑","🍍","🥝","🍉","🍋","🥑","🌽","🥕","🍕","🍔","🍩","🧁","🍫"],
+  ask:  ["❤️","💖","💍","💐","🌹","💌","💋","🥰","😘","💑","🧸","🎀","🍰","🥂","🌙","🦢","🍓","💝"]
+};
+const DIMS = { 16:[4,4], 20:[4,5], 36:[6,6] };   // [cols, rows]
+const SHOW_MS = 1200;
+const other = r => r==="host" ? "guest" : "host";
+
+function shuffle(a){ const r=new Uint32Array(a.length); crypto.getRandomValues(r); for(let i=a.length-1;i>0;i--){ const j=r[i]%(i+1); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+/* ---------- host timer for flipping back a mismatch ---------- */
+let timer = null, timerKey = "";
+function scheduleFlipBack(R){
+  const g = R.state; if(!R.isHost || !g || !g.show) return;
+  const key = R.round + ":" + g.seq;
+  if(timer && timerKey===key) return;            // already waiting for this exact mismatch
+  clearTimeout(timer); timerKey = key;
+  timer = setTimeout(() => {
+    timer = null;
+    const s = R.state;
+    if(!s || !s.show || R.round + ":" + s.seq !== key || R.ended) return;
+    const n = JSON.parse(JSON.stringify(s));
+    n.up = []; n.show = 0; n.turn = other(n.turn); n.seq++; n.last = null;
+    R.setState(n);
+  }, SHOW_MS);
+}
+
+/* ---------- local UI ---------- */
+let ui = null;             // {key, els[], prevOwn[], prevVis[], clearT[]}
+let pend = new Set();      // taps sent but not yet reflected, to swallow double taps
+let pendSeq = -1;
+
+Room.mount({
+  id: "hafiza",
+  title: "Hafıza Kartları",
+  icon: "🃏",
+  tagline: "Kartları aç, eşleri bul. Hafızası güçlü olan kazanır.",
+  rules: [
+    "Kartlar kapalı dizilir; sırası gelen iki kart açar.",
+    "İki kart aynıysa çifti alırsın ve bir daha oynarsın.",
+    "Aynı değilse ikiniz de kısa süre görürsünüz, kartlar kapanır ve sıra geçer.",
+    "Tüm çiftler alınınca en çok çifti olan kazanır; eşitlikte berabere.",
+    "Her rövanşta ilk sıra diğer oyuncuya geçer."
+  ],
+  setup: [
+    { key:"size", label:"Kart sayısı", choices:[[16,"4×4 (8 çift)"],[20,"4×5 (10 çift)"],[36,"6×6 (18 çift)"]], def:16 },
+    { key:"theme", label:"Tema", choices:[["emo","Emojiler"],["hay","Hayvanlar"],["yem","Yiyecekler"],["ask","Aşk 💕"]], def:"emo" }
+  ],
+  init(R){
+    const n = DIMS[R.settings.size] ? +R.settings.size : 16;
+    const th = SETS[R.settings.theme] ? R.settings.theme : "emo";
+    const kinds = shuffle([...Array(SETS[th].length).keys()]).slice(0, n/2);
+    const d = shuffle(kinds.concat(kinds));
+    const prev = R.state;
+    return { n, th, d, o: Array(n).fill(0), up: [], show: 0, turn: R.starter, p: {host:0, guest:0},
+             seq: 0, last: null, done: 0, score: prev && prev.score || {host:0, guest:0, draw:0} };
+  },
+  turnOf(g){ return g && !g.done ? g.turn : null; },
+  onAction(R, by, a){
+    const s = R.state; if(!s || s.done || s.show || s.turn!==by || R.ended) return;
+    const i = a && a.i;
+    if(!a || a.t!=="flip" || !Number.isInteger(i) || i<0 || i>=s.n || s.o[i] || s.up.includes(i) || s.up.length>=2) return;
+    const g = JSON.parse(JSON.stringify(s));
+    g.up.push(i); g.seq++;
+    if(g.up.length===2){
+      const [x, y] = g.up;
+      if(g.d[x]===g.d[y]){
+        const c = by==="host" ? 1 : 2;
+        g.o[x] = c; g.o[y] = c; g.p[by]++; g.up = []; g.last = {m:1, by, a:[x,y]};
+        if(g.o.every(Boolean)){
+          g.done = 1;
+          const w = g.p.host>g.p.guest ? "host" : g.p.guest>g.p.host ? "guest" : null;
+          if(w) g.score[w]++; else g.score.draw++;
+          R.setState(g);
+          R.end({ winner: w, text: R.nameOf("host")+" "+g.p.host+" – "+g.p.guest+" "+R.nameOf("guest")+" çift · Maç: "+g.score.host+"–"+g.score.guest+(g.score.draw?" ("+g.score.draw+" berabere)":"") });
+          return;
+        }
+      } else {
+        g.show = 1; g.last = {m:0, by, a:[x,y]};
+      }
+    }
+    R.setState(g);
+    if(g.show) scheduleFlipBack(R);
+  },
+  onRound(){ ui = null; pend = new Set(); pendSeq = -1; },
+  render(R, el){
+    const g = R.state; if(!g) return;
+    if(g.show) scheduleFlipBack(R);    // survives host reloads / re-renders
+    const [cols, rows] = DIMS[g.n];
+    const key = R.round + "|" + g.n + "|" + g.th;
+    if(!ui || ui.key!==key || !el.contains(ui.board)){
+      el.innerHTML = "";
+      ui = { key, els:[], prevOwn: g.o.slice(), prevVis: Array(g.n).fill(false), clearT: [] };
+      const top = document.createElement("div"); top.className = "hz-top";
+      ui.pl = {};
+      for(const r of ["host","guest"]){
+        const b = document.createElement("div"); b.className = "hz-pl " + r;
+        const nm = document.createElement("span"); nm.className = "nm";
+        const ct = document.createElement("span"); ct.className = "ct";
+        b.append(nm, ct); top.appendChild(b); ui.pl[r] = {b, nm, ct, v:-1};
+      }
+      const t = document.createElement("div"); t.className = "turn hz-turn";
+      const bd = document.createElement("div"); bd.className = "hz-board";
+      bd.style.gridTemplateColumns = "repeat(" + cols + ",1fr)";
+      const w = Math.min(window.innerWidth, 480) - 32;
+      const cw = (w - 7*(cols-1)) / cols;
+      bd.style.setProperty("--fs", Math.round(cw*0.58) + "px");
+      bd.style.setProperty("--bk", Math.round(cw*0.32) + "px");
+      if(rows*cw*4/3 > window.innerHeight*0.68 && cols===6) bd.style.maxWidth = Math.round((window.innerHeight*0.68*3/4/rows)*cols + 35) + "px";
+      for(let i=0;i<g.n;i++){
+        const c = document.createElement("div"); c.className = "hz-c";
+        const inn = document.createElement("div"); inn.className = "hz-in";
+        const bk = document.createElement("div"); bk.className = "hz-f hz-back";
+        const fc = document.createElement("div"); fc.className = "hz-f hz-face";
+        inn.append(bk, fc); c.appendChild(inn); bd.appendChild(c);
+        c.addEventListener("click", () => tap(R, i));
+        ui.els.push({c, fc});
+      }
+      const ft = document.createElement("div"); ft.className = "hz-foot";
+      el.append(top, t, bd, ft);
+      Object.assign(ui, { board: bd, turn: t, foot: ft });
+    }
+    if(g.seq!==pendSeq){ pend.clear(); pendSeq = g.seq; }
+    const mine = !g.done && g.turn===R.role;
+    // players
+    for(const r of ["host","guest"]){
+      const P = ui.pl[r];
+      P.nm.textContent = R.nameOf(r) + (r===R.role ? " (sen)" : "");
+      if(P.v!==g.p[r]){ P.ct.innerHTML = g.p[r] + "<small>çift</small>"; if(P.v>=0){ P.ct.classList.remove("bump"); void P.ct.offsetWidth; P.ct.classList.add("bump"); } P.v = g.p[r]; }
+      P.b.classList.toggle("on", !g.done && g.turn===r);
+    }
+    // banner
+    const T = ui.turn; let cls, txt;
+    const byMe = g.last && g.last.by===R.role;
+    if(g.done){ cls = "them"; txt = g.p.host===g.p.guest ? "Berabere bitti 🤝" : (g.p[R.role]>g.p[R.other] ? "Kazandın! 🎉" : R.oppName + " kazandı"); }
+    else if(g.show){ cls = "miss"; txt = byMe ? "Eşleşmedi 😅 Sıra birazdan " + R.loc(R.oppName) : "Eşleşmedi! Sıra sana geliyor…"; }
+    else if(g.last && g.last.m && g.up.length===0){ cls = "hit"; txt = byMe ? "Eşleşti! ✨ Bir daha sen" : R.oppName + " eşleştirdi, yine oynuyor"; }
+    else if(mine){ cls = "me"; txt = g.up.length ? "Bir kart daha aç" : "Sıra sende, iki kart aç"; }
+    else { cls = "them"; txt = "Sıra " + R.loc(R.oppName) + (g.up.length ? " · bir kart açtı" : ""); }
+    T.className = "turn hz-turn " + cls; T.textContent = txt;
+    // cards
+    const set = SETS[g.th];
+    for(let i=0;i<g.n;i++){
+      const E = ui.els[i], own = g.o[i], vis = !!own || g.up.includes(i);
+      if(vis){
+        clearTimeout(ui.clearT[i]);
+        const face = set[g.d[i]];
+        if(E.fc.textContent!==face){ E.fc.innerHTML = ""; const sp = document.createElement("span"); sp.textContent = face; E.fc.appendChild(sp); }
+      } else if(ui.prevVis[i]){
+        clearTimeout(ui.clearT[i]);
+        ui.clearT[i] = setTimeout(() => { const s=R.state; if(s && !s.o[i] && !s.up.includes(i)) E.fc.textContent = ""; }, 550);
+      } else if(E.fc.textContent){ E.fc.textContent = ""; }
+      E.c.classList.toggle("up", vis);
+      E.c.classList.toggle("own", !!own);
+      E.c.classList.toggle("host", own===1);
+      E.c.classList.toggle("guest", own===2);
+      if(own && !ui.prevOwn[i]){ E.c.classList.remove("glow"); void E.c.offsetWidth; E.c.classList.add("glow"); setTimeout(()=>E.c.classList.remove("glow"), 1400); }
+      E.c.classList.toggle("bad", !!g.show && g.up.includes(i));
+      E.c.classList.toggle("dis", !mine || vis || !!g.show);
+      ui.prevVis[i] = vis;
+    }
+    ui.prevOwn = g.o.slice();
+    // footer: running match score
+    const left = g.n/2 - g.p.host - g.p.guest;
+    const sc = g.score;
+    ui.foot.innerHTML = "";
+    const a = document.createElement("div"); a.textContent = left ? left + " çift kaldı" : "Tüm çiftler bulundu";
+    const b = document.createElement("div");
+    b.append("Maç skoru: ");
+    const h = document.createElement("b"); h.className = "who host"; h.textContent = R.nameOf("host") + " " + sc.host;
+    const q = document.createElement("b"); q.className = "who guest"; q.textContent = sc.guest + " " + R.nameOf("guest");
+    b.append(h, " – ", q); if(sc.draw) b.append(" · " + sc.draw + " berabere");
+    ui.foot.append(a, b);
+  }
+});
+
+function tap(R, i){
+  const g = R.state;
+  if(!g || g.done || g.show || g.turn!==R.role || R.ended) return;
+  if(g.o[i] || g.up.includes(i) || pend.has(i)) return;
+  if(g.up.length + pend.size >= 2) return;
+  pend.add(i);
+  R.act({t:"flip", i});
+}
+})();
+</script>
+</body>
+</html>
