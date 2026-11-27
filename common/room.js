@@ -226,14 +226,14 @@ function mount(game){
   function startHost(code, restore){
     me.role="host"; me.code=code; env = restore || newEnv(); env.names.host = me.name || env.names.host;
     saveSession();
-    net = makeNet(ID, "host", code, { name:()=>me.name, status:t=>{ if(t===netText) return; netText=t; render(); },
+    net = makeNet(ID, "host", code, { name:()=>me.name, status:t=>{ if(t===netText) return; netText=t; document.querySelectorAll(".netinfo").forEach(e=>e.textContent=t); },
       up(ok){ connected=ok; if(env.names.guest) toast(ok ? R.oppName+" bağlandı" : R.oppName+" bağlantısı koptu"); if(ok) commit(); else render(); },
       msg: hostMsg });
     render();
   }
   function startGuest(code){
     me.role="guest"; me.code=code; env=null; saveSession();
-    net = makeNet(ID, "guest", code, { name:()=>me.name, status:t=>{ if(t===netText) return; netText=t; render(); },
+    net = makeNet(ID, "guest", code, { name:()=>me.name, status:t=>{ if(t===netText) return; netText=t; document.querySelectorAll(".netinfo").forEach(e=>e.textContent=t); },
       up(ok){ connected=ok; if(ok){ net.send({t:"hello", name:me.name}); } render(); },
       msg: guestMsg });
     render();
