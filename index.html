@@ -247,7 +247,7 @@ input.txt:focus{border-color:var(--acc)}
 <button class="emobtn hidden" id="emoBtn" aria-label="Emoji gönder">😊</button>
 <div class="tray hidden" id="tray"></div>
 
-<script src="peerjs.min.js"></script>
+<script src="mqtt.min.js"></script>
 <script>
 (() => {
 "use strict";
@@ -305,41 +305,33 @@ function makeNet(role, code, handlers){
     if(role==="guest") setTimeout(()=>{ up=true; handlers.up(true); self.send({t:"hello", name:me.name}); }, 50);
     return self;
   }
-  let peer=null, conn=null, closed=false, retry=null;
-  const opts = { debug:0 };
+  // Relay over a public MQTT broker (WebSocket). Only moves/answers travel; secrets never leave the phone.
+  const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
+  const bi = Number(new URLSearchParams(location.search).get("b")||0) % BROKERS.length;
+  const base = "sayiavi-ua/v1/" + code + "/";
+  const inbox = base + role, outbox = base + (role==="host" ? "guest" : "host");
+  let client = null, closed = false, lastSeen = 0, up = false;
   const self = {
-    send(m){ if(conn && conn.open){ try{ conn.send(m); }catch(e){} } },
-    close(){ closed=true; clearTimeout(retry); try{ conn && conn.close(); }catch(e){} try{ peer && peer.destroy(); }catch(e){} },
-    poke(){ if(closed) return; if(!peer || peer.destroyed){ start(); return; } if(peer.disconnected) try{ peer.reconnect(); }catch(e){}
-            if(role==="guest" && !(conn && conn.open)) dial(); }
+    send(m){ if(client && client.connected){ try{ client.publish(outbox, JSON.stringify(m), { qos:1 }); }catch(e){} } },
+    close(){ closed = true; clearInterval(hb); try{ client && client.end(true); }catch(e){} },
+    poke(){ if(closed || !client) return; if(!client.connected) try{ client.reconnect(); }catch(e){} self.send({t:"ping"}); }
   };
-  function attach(c){
-    if(conn && conn!==c){ try{ conn.close(); }catch(e){} }
-    conn = c;
-    c.on("open", () => { nlog("Rakiple doğrudan bağlantı kuruldu"); handlers.up(true); if(role==="guest") self.send({t:"hello", name:me.name}); });
-    c.on("data", d => handlers.msg(d));
-    c.on("close", () => { if(conn===c){ conn=null; handlers.up(false); if(role==="guest") later(dial, 2500); } });
-    c.on("error", e => nlog("Kanal hatası: "+(e&&e.type||e)));
-  }
-  function later(fn, ms){ clearTimeout(retry); if(!closed) retry=setTimeout(fn, ms); }
-  function dial(){ if(closed || !peer || peer.destroyed) return; if(peer.disconnected){ try{peer.reconnect();}catch(e){} later(dial,2000); return; }
-    nlog("Oda aranıyor…"); attach(peer.connect(PREFIX+code, { reliable:true, serialization:"json" })); }
-  function start(){
-    if(closed) return;
-    try{ peer && peer.destroy(); }catch(e){}
-    peer = role==="host" ? new Peer(PREFIX+code, opts) : new Peer(opts);
-    peer.on("open", () => { nlog("Sunucuya bağlandı"); handlers.net && handlers.net(true); if(role==="guest") dial(); });
-    peer.on("connection", c => { if(role==="host") attach(c); });
-    peer.on("disconnected", () => { handlers.net && handlers.net(false); later(()=>{ try{ peer.reconnect(); }catch(e){ start(); } }, 1500); });
-    peer.on("error", err => {
-      const t = err && err.type; nlog("Bağlantı hatası: "+t+" — tekrar deneniyor");
-      if(t==="unavailable-id"){ later(start, 3000); }           // host page reloaded, old id still held
-      else if(t==="peer-unavailable"){ handlers.up(false); later(dial, 3000); }  // host offline
-      else if(t==="network" || t==="server-error" || t==="socket-error" || t==="socket-closed"){ later(()=>self.poke(), 3000); }
-      else { later(()=>self.poke(), 4000); }
-    });
-  }
-  start();
+  function setUp(v){ if(v===up) return; up=v; handlers.up(v);
+    if(v){ if(role==="guest") self.send({t:"hello", name:me.name}); else if(S) self.send({t:"state", s:S}); } }
+  client = mqtt.connect(BROKERS[bi], { clientId:"sa_"+role+"_"+Math.random().toString(36).slice(2,10), keepalive:20, reconnectPeriod:2000, connectTimeout:8000, clean:true });
+  client.on("connect", () => { nlog("Sunucuya bağlandı"); client.subscribe(inbox, { qos:1 }, () => { self.send({t:"ping"}); if(role==="guest") self.send({t:"hello", name:me.name}); }); handlers.net && handlers.net(true); });
+  client.on("reconnect", () => nlog("Yeniden bağlanılıyor…"));
+  client.on("offline", () => { nlog("İnternet bağlantısı yok, bekleniyor…"); handlers.net && handlers.net(false); });
+  client.on("error", e => nlog("Bağlantı hatası, tekrar deneniyor"));
+  client.on("message", (topic, payload) => {
+    let m; try{ m = JSON.parse(payload.toString()); }catch(e){ return; }
+    if(!m || typeof m!=="object") return;
+    lastSeen = Date.now();
+    if(!up) setUp(true);
+    if(m.t==="ping"){ if(m.r!==1) self.send({t:"ping", r:1}); return; }
+    handlers.msg(m);
+  });
+  const hb = setInterval(() => { if(closed) return; self.send({t:"ping", r:1}); if(up && Date.now()-lastSeen > 15000) setUp(false); }, 4000);
   return self;
 }
 

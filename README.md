@@ -6,4 +6,4 @@
 - Sırayla ya bir rakam sorulur ("7 var mı?" → kaç tane olduğu) ya da sayının tamamı tahmin edilir (→ kaç hanenin yeri doğru).
 - En fazla 10 rakam sorusu, sınırsız tahmin. Önce bulan kazanır.
 
-Telefonlar birbirine doğrudan (WebRTC / PeerJS) bağlanır; gizli sayılar kimsenin sunucusuna gitmez.
+Hamleler herkese açık bir MQTT aracı sunucu (broker.emqx.io) üzerinden iletilir; gizli sayılar telefondan hiç çıkmaz, sunucuya sadece sorular ve cevaplar gider.
