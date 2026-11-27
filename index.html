@@ -51,6 +51,7 @@ input.txt:focus{border-color:var(--acc)}
 .keypad{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}
 .key{padding:14px 0;border-radius:12px;background:var(--card2);border:1px solid var(--line);text-align:center;font-size:22px;font-weight:700;cursor:pointer;user-select:none;position:relative}
 .key:active{transform:scale(.94);background:#3b3266}
+.key.off{opacity:.25;pointer-events:none}
 .key.wide{grid-column:span 5;font-size:16px}
 /* digit board */
 .board{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
@@ -627,6 +628,14 @@ function render(){
     const found = Object.values(asked).reduce((x,y)=>x+y,0);
     $("askLeft").textContent = "Kalan rakam sorusu: "+(10-askedN)+(found? " · Bulunan rakam: "+found+"/"+S.n : "");
     slots($("guessSlots"), S.n, guessBuf);
+    // all digits found -> keep only the digits in the number, each usable as many times as it occurs
+    const allFound = found===S.n;
+    document.querySelectorAll("#guessPad .key").forEach(k=>{
+      const d=k.textContent; if(!/^\d$/.test(d)) return;
+      const need = asked[d]||0, used = [...guessBuf].filter(c=>c===d).length;
+      k.classList.toggle("hidden", allFound && !need);
+      k.classList.toggle("off", allFound && used>=need);
+    });
     $("bGuess").disabled = !(canAct && guessBuf.length===S.n);
     document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on", t.dataset.tab===tab));
     $("tabDigit").classList.toggle("hidden", tab!=="digit"); $("tabGuess").classList.toggle("hidden", tab!=="guess");
