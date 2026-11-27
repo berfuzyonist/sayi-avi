@@ -305,33 +305,66 @@ function makeNet(role, code, handlers){
     if(role==="guest") setTimeout(()=>{ up=true; handlers.up(true); self.send({t:"hello", name:me.name}); }, 50);
     return self;
   }
-  // Relay over a public MQTT broker (WebSocket). Only moves/answers travel; secrets never leave the phone.
-  const BROKERS = ["wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
-  const bi = Number(new URLSearchParams(location.search).get("b")||0) % BROKERS.length;
-  const base = "sayiavi-ua/v1/" + code + "/";
-  const inbox = base + role, outbox = base + (role==="host" ? "guest" : "host");
-  let client = null, closed = false, lastSeen = 0, up = false;
+  // Two relays: a public MQTT broker (fast, no limits) and ntfy.sh over normal HTTPS (works on restrictive networks).
+  // Every message carries an id; whichever relay delivers first wins. Secrets never leave the phone.
+  const BROKER = "wss://broker.emqx.io:8084/mqtt";
+  const otherRole = role==="host" ? "guest" : "host";
+  const mqIn = "sayiavi-ua/v1/"+code+"/"+role, mqOut = "sayiavi-ua/v1/"+code+"/"+otherRole;
+  const ntIn = "sayiavi-ua-v1-"+code+"-"+role, ntOut = "sayiavi-ua-v1-"+code+"-"+otherRole;
+  let client=null, es=null, closed=false, up=false, lastSeen=0, lastMq=0, mqOk=false, ntOk=false, ntRetry=null;
+  const seen = new Set(), seenQ = [];
+  function rid(){ return Math.random().toString(36).slice(2,10); }
+  function status(){ nlog(mqOk||ntOk ? "Sunucuya bağlandı"+(mqOk?"":" (yedek hat)") : "Sunucuya bağlanılıyor…"); }
+  function peerOnMq(){ return Date.now()-lastMq < 15000; }
   const self = {
-    send(m){ if(client && client.connected){ try{ client.publish(outbox, JSON.stringify(m), { qos:1 }); }catch(e){} } },
-    close(){ closed = true; clearInterval(hb); try{ client && client.end(true); }catch(e){} },
-    poke(){ if(closed || !client) return; if(!client.connected) try{ client.reconnect(); }catch(e){} self.send({t:"ping"}); }
+    send(m, opts){
+      m = Object.assign({ i: rid() }, m);
+      const body = JSON.stringify(m);
+      const viaMq = client && client.connected;
+      if(viaMq) try{ client.publish(mqOut, body, { qos:1 }); }catch(e){}
+      // also send over ntfy unless the other side is clearly reachable over MQTT (pings never go over ntfy)
+      if(m.t!=="ping" && (!viaMq || !peerOnMq() || (opts && opts.both)))
+        fetch("https://ntfy.sh/"+ntOut, { method:"POST", body }).catch(()=>{});
+    },
+    close(){ closed=true; clearInterval(hb); clearTimeout(ntRetry); try{ client && client.end(true); }catch(e){} try{ es && es.close(); }catch(e){} },
+    poke(){ if(closed) return; if(client && !client.connected) try{ client.reconnect(); }catch(e){} if(!es || es.readyState===2) openNt(); self.send({t:"ping"}); }
   };
-  function setUp(v){ if(v===up) return; up=v; handlers.up(v);
-    if(v){ if(role==="guest") self.send({t:"hello", name:me.name}); else if(S) self.send({t:"state", s:S}); } }
-  client = mqtt.connect(BROKERS[bi], { clientId:"sa_"+role+"_"+Math.random().toString(36).slice(2,10), keepalive:20, reconnectPeriod:2000, connectTimeout:8000, clean:true });
-  client.on("connect", () => { nlog("Sunucuya bağlandı"); client.subscribe(inbox, { qos:1 }, () => { self.send({t:"ping"}); if(role==="guest") self.send({t:"hello", name:me.name}); }); handlers.net && handlers.net(true); });
-  client.on("reconnect", () => nlog("Yeniden bağlanılıyor…"));
-  client.on("offline", () => { nlog("İnternet bağlantısı yok, bekleniyor…"); handlers.net && handlers.net(false); });
-  client.on("error", e => nlog("Bağlantı hatası, tekrar deneniyor"));
-  client.on("message", (topic, payload) => {
-    let m; try{ m = JSON.parse(payload.toString()); }catch(e){ return; }
+  function receive(raw, viaMq){
+    let m; try{ m = JSON.parse(raw); }catch(e){ return; }
     if(!m || typeof m!=="object") return;
-    lastSeen = Date.now();
+    lastSeen = Date.now(); if(viaMq) lastMq = lastSeen;
+    if(m.i){ if(seen.has(m.i)) return; seen.add(m.i); seenQ.push(m.i); if(seenQ.length>300) seen.delete(seenQ.shift()); }
     if(!up) setUp(true);
     if(m.t==="ping"){ if(m.r!==1) self.send({t:"ping", r:1}); return; }
     handlers.msg(m);
-  });
-  const hb = setInterval(() => { if(closed) return; self.send({t:"ping", r:1}); if(up && Date.now()-lastSeen > 15000) setUp(false); }, 4000);
+  }
+  function setUp(v){ if(v===up) return; up=v; handlers.up(v);
+    if(v){ if(role==="guest") self.send({t:"hello", name:me.name}); else if(S) self.send({t:"state", s:S}); } }
+  function hello(){ if(role==="guest") self.send({t:"hello", name:me.name}, {both:true}); else self.send({t:"ping"}); }
+  // MQTT
+  try{
+    client = mqtt.connect(BROKER, { clientId:"sa_"+role+"_"+rid(), keepalive:20, reconnectPeriod:3000, connectTimeout:8000, clean:true });
+    client.on("connect", () => { mqOk=true; status(); client.subscribe(mqIn, { qos:1 }, () => { self.send({t:"ping"}); hello(); }); });
+    client.on("close", () => { mqOk=false; status(); });
+    client.on("error", () => {});
+    client.on("message", (t, payload) => receive(payload.toString(), true));
+  }catch(e){}
+  // ntfy (Server-Sent Events over HTTPS)
+  function openNt(){
+    if(closed) return;
+    try{ es && es.close(); }catch(e){}
+    es = new EventSource("https://ntfy.sh/"+ntIn+"/sse");
+    es.onopen = () => { ntOk=true; status(); hello(); };
+    es.onmessage = ev => { let d; try{ d = JSON.parse(ev.data); }catch(e){ return; } if(d.event==="message" && d.message) receive(d.message, false); };
+    es.onerror = () => { ntOk=false; status(); if(es.readyState===2){ clearTimeout(ntRetry); ntRetry=setTimeout(openNt, 4000); } };
+  }
+  openNt();
+  status();
+  const hb = setInterval(() => { if(closed) return;
+    if(client && client.connected) self.send({t:"ping", r:1});
+    // without MQTT there is no heartbeat, so only MQTT silence marks the other player as away
+    if(up && mqOk && Date.now()-lastSeen > 15000 && Date.now()-lastMq < 60000) setUp(false);
+  }, 4000);
   return self;
 }
 
@@ -386,7 +419,7 @@ function applyMove(by, kind, value){
 }
 function record(by, kind, value, result){
   if(!validMove(by, kind, value)) { hostCommit(); return; }
-  S.moves.push({ by, kind, value, result, t:Date.now() });
+  S.moves.push({ by, kind, value, result });
   if(kind==="guess" && result===S.n){
     S.phase="over"; S.winner=by; S.secrets.host = mySecret();
   } else {
