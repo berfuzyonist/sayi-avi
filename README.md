@@ -1,9 +1,9 @@
-# Sayı Avı
+# Çift Oyunları
 
-İki kişilik, canlı oynanan sayı tahmin oyunu.
+İki kişilik, canlı oynanan oyunlar. Ana sayfadan oyun seçilir, oda kurulur, link eşe gönderilir.
 
-- Her oyuncu 3–7 haneli gizli bir sayı tutar (rakamlar tekrar edebilir).
-- Sırayla ya bir rakam sorulur ("7 var mı?" → kaç tane olduğu) ya da sayının tamamı tahmin edilir (→ kaç hanenin yeri doğru).
-- En fazla 10 rakam sorusu, sınırsız tahmin. Önce bulan kazanır.
+- `common/room.js` – ortak altyapı: oda kodu, bağlantı (MQTT + ntfy.sh yedek hat), lobi, emoji, rövanş
+- `common/ui.css` – ortak tasarım
+- Her oyun kendi klasöründe: `sayi/`, `xox/`, `dortbagla/`, `amiral/`, `sudoku/`, `pinball/`, `adamasmaca/`, `kutular/`, `hafiza/`
 
-Hamleler herkese açık bir MQTT aracı sunucu (broker.emqx.io) üzerinden iletilir; gizli sayılar telefondan hiç çıkmaz, sunucuya sadece sorular ve cevaplar gider.
+Gizli bilgiler (gizli sayı, gemi yerleri, tutulan kelime) sadece sahibinin telefonunda kalır; diğer tarafa yalnızca cevaplar gider.

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>XOX</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.board{display:grid;gap:8px;margin:0 auto;max-width:420px;aspect-ratio:1}
+.cell{background:var(--card2);border:1px solid var(--line);border-radius:14px;display:flex;align-items:center;justify-content:center;
+  font-weight:900;cursor:pointer;user-select:none;transition:transform .12s, background .2s}
+.cell:active{transform:scale(.94)}
+.cell.x{color:var(--p1)} .cell.o{color:var(--p2)}
+.cell.win{background:linear-gradient(135deg,#4fd1a555,#4fd1a522);border-color:var(--ok)}
+.cell.last{box-shadow:0 0 0 2px #ffffff55 inset}
+.cell span{animation:pop .25s ease}
+.legend{display:flex;justify-content:center;gap:16px;margin-top:12px;font-size:14px;color:var(--mute)}
+.score{display:flex;justify-content:center;gap:14px;margin-bottom:12px;font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const LINES = {};               // cache of winning lines per size
+function lines(n, k){
+  const key=n+"_"+k; if(LINES[key]) return LINES[key];
+  const out=[], dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++) for(const [dr,dc] of dirs){
+    const l=[]; for(let i=0;i<k;i++){ const rr=r+dr*i, cc=c+dc*i; if(rr<0||rr>=n||cc<0||cc>=n) break; l.push(rr*n+cc); }
+    if(l.length===k) out.push(l);
+  }
+  return LINES[key]=out;
+}
+function winner(b, n, k){ for(const l of lines(n,k)){ const v=b[l[0]]; if(v && l.every(i=>b[i]===v)) return {mark:v, line:l}; } return null; }
+
+Room.mount({
+  id: "xox",
+  title: "XOX",
+  icon: "❌",
+  tagline: "Klasik X-O. Büyük tahtada 4'lü dizmek gerekiyor.",
+  rules: [
+    "Sırayla boş bir kareye kendi işaretini koyarsınız.",
+    "3×3 tahtada 3, büyük tahtalarda 4 işareti yan yana, alt alta ya da çapraz dizen kazanır.",
+    "Tahta dolar ve kimse dizemezse berabere. Her rövanşta ilk hamle diğer oyuncuya geçer."
+  ],
+  setup: [{ key:"size", label:"Tahta", choices:[[3,"3×3"],[4,"4×4"],[5,"5×5"],[6,"6×6"]], def:3 }],
+  init(R){
+    const n = R.settings.size || 3;
+    // starter plays X
+    return { n, k: n===3 ? 3 : 4, b: Array(n*n).fill(null), turn: R.starter, x: R.starter, last: -1, win: null, score: R.state && R.state.score || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && !g.win ? g.turn : null; },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(g.win || g.turn!==by) return;
+    const i = a && a.i; if(!Number.isInteger(i) || i<0 || i>=g.b.length || g.b[i]) return;
+    g.b[i] = by===g.x ? "X" : "O"; g.last = i;
+    const w = winner(g.b, g.n, g.k);
+    if(w){ g.win = w.line; g.score[by]++; R.setState(g); R.end({ winner: by, text: "Skor: " + R.nameOf("host") + " " + g.score.host + " – " + g.score.guest + " " + R.nameOf("guest") }); return; }
+    if(g.b.every(Boolean)){ g.win = []; R.setState(g); R.end({ winner: null, text: "Tahta doldu." }); return; }
+    g.turn = by==="host" ? "guest" : "host";
+    R.setState(g);
+  },
+  render(R, el){
+    const g = R.state; if(!g) return;
+    el.innerHTML = "";
+    const myMark = R.role===g.x ? "X" : "O";
+    const t = document.createElement("div");
+    const mine = g.turn===R.role && !g.win;
+    t.className = "turn " + (mine ? "me" : "them");
+    t.textContent = g.win ? "Oyun bitti" : mine ? "Sıra sende (" + myMark + ")" : "Sıra " + R.loc(R.oppName);
+    el.appendChild(t);
+    const sc = document.createElement("div"); sc.className="score";
+    const a=document.createElement("span"); a.className="who host"; a.textContent=R.nameOf("host")+" "+g.score.host;
+    const b=document.createElement("span"); b.className="who guest"; b.textContent=g.score.guest+" "+R.nameOf("guest");
+    sc.append(a, document.createTextNode("–"), b); el.appendChild(sc);
+    const bd = document.createElement("div"); bd.className="board";
+    bd.style.gridTemplateColumns = "repeat("+g.n+",1fr)";
+    const fs = Math.round(260/g.n);
+    g.b.forEach((v,i)=>{
+      const c=document.createElement("div");
+      c.className="cell"+(v?" "+v.toLowerCase():"")+(g.win && g.win.includes(i)?" win":"")+(i===g.last?" last":"");
+      c.style.fontSize=fs+"px";
+      if(v){ const s=document.createElement("span"); s.textContent = v==="X" ? "✕" : "◯"; c.appendChild(s); }
+      else if(mine) c.onclick=()=>R.act({i});
+      bd.appendChild(c);
+    });
+    el.appendChild(bd);
+    const lg=document.createElement("div"); lg.className="legend";
+    lg.textContent = "Sen: " + (myMark==="X" ? "✕" : "◯") + " · " + g.k + "'lü dizen kazanır";
+    el.appendChild(lg);
+  }
+});
+})();
+</script>
+</body>
+</html>
