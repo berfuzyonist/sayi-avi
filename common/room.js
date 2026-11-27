@@ -192,7 +192,7 @@ function mount(game){
     }
   }
   function hostMsg(m){
-    if(m.t==="hello"){ env.names.guest = String(m.name||"Rakip").slice(0,16); commit(); }
+    if(m.t==="hello"){ const n=String(m.name||"Rakip").slice(0,16); if(n!==env.names.guest){ env.names.guest=n; commit(); } else net.send({t:"env", env}); }
     else if(m.t==="sync"){ commit(); }
     else if(m.t==="act"){ if(env.phase==="game" && !env.end) game.onAction(R, "guest", m.a); }
     else if(m.t==="rematch"){ if(env.end){ env.rematch.guest=true; maybeRematch(); commit(); } }
@@ -226,14 +226,14 @@ function mount(game){
   function startHost(code, restore){
     me.role="host"; me.code=code; env = restore || newEnv(); env.names.host = me.name || env.names.host;
     saveSession();
-    net = makeNet(ID, "host", code, { name:()=>me.name, status:t=>{ netText=t; render(); },
-      up(ok){ connected=ok; toast(ok ? R.oppName+" bağlandı" : R.oppName+" bağlantısı koptu"); if(ok) commit(); else render(); },
+    net = makeNet(ID, "host", code, { name:()=>me.name, status:t=>{ if(t===netText) return; netText=t; render(); },
+      up(ok){ connected=ok; if(env.names.guest) toast(ok ? R.oppName+" bağlandı" : R.oppName+" bağlantısı koptu"); if(ok) commit(); else render(); },
       msg: hostMsg });
     render();
   }
   function startGuest(code){
     me.role="guest"; me.code=code; env=null; saveSession();
-    net = makeNet(ID, "guest", code, { name:()=>me.name, status:t=>{ netText=t; render(); },
+    net = makeNet(ID, "guest", code, { name:()=>me.name, status:t=>{ if(t===netText) return; netText=t; render(); },
       up(ok){ connected=ok; if(ok){ net.send({t:"hello", name:me.name}); } render(); },
       msg: guestMsg });
     render();
