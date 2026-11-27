@@ -133,7 +133,7 @@ input.txt:focus{border-color:var(--acc)}
       <li>İkiniz de aynı uzunlukta gizli bir sayı tutarsınız. Rakamlar tekrar edebilir.</li>
       <li>Sırayla oynarsınız. Her sırada ya bir rakam sorarsın ("7 var mı?") ya da sayının tamamını tahmin edersin.</li>
       <li>Rakam sorusunun cevabı o rakamdan kaç tane olduğudur, yeri söylenmez.</li>
-      <li>Tahminin cevabı kaç hanenin yerinin doğru olduğudur.</li>
+      <li>Tahminin cevabı kaç hanenin yerinin doğru olduğudur. Ama bütün rakamları bulmadan tahmin yaparsan sadece "bildin" ya da "bilemedin" denir.</li>
       <li>En fazla 10 rakam sorusu var (her rakam bir kez). Tahmin sınırsız.</li>
       <li>Rakibinin sayısını önce bulan kazanır.</li>
     </ul>
@@ -284,6 +284,9 @@ function secretKey(){ return "sa_secret_"+me.code+"_"+me.role+"_"+(S?S.round:1);
 function mySecret(){ return store.get(secretKey(), null); }
 function countDigit(sec, d){ let n=0; for(const ch of sec) if(ch===d) n++; return n; }
 function posMatch(sec, g){ let n=0; for(let i=0;i<sec.length;i++) if(sec[i]===g[i]) n++; return n; }
+function foundAll(by){ if(!S) return false; return S.moves.filter(m=>m.by===by && m.kind==="digit").reduce((a,m)=>a+m.result,0) >= S.n; }
+// before all digits are found, a full guess only tells right/wrong (-1 = wrong)
+function guessAnswer(by, sec, g){ const r = posMatch(sec, g); if(r===sec.length || foundAll(by)) return r; return -1; }
 function buzz(p){ try{ navigator.vibrate && navigator.vibrate(p); }catch(e){} }
 function saveSession(){ const ss={ role:me.role, code:me.code }; store.set("sa_session", ss); if(!TEST) try{ sessionStorage.setItem("sa_session", JSON.stringify(ss)); }catch(e){} if(me.role==="host") store.set("sa_state_"+me.code, S); }
 function link(){ const u = new URL(location.href); u.search = ""; u.hash=""; u.searchParams.set("oda", me.code); if(TEST) u.searchParams.set("test","1"); return u.toString(); }
@@ -410,7 +413,7 @@ function applyMove(by, kind, value){
   if(!validMove(by, kind, value)) { hostCommit(); return; }
   if(by==="guest"){
     const sec = mySecret(); if(!sec){ toast("Gizli sayın bulunamadı"); return; }
-    record("guest", kind, value, kind==="digit" ? countDigit(sec, value) : posMatch(sec, value));
+    record("guest", kind, value, kind==="digit" ? countDigit(sec, value) : guessAnswer("guest", sec, value));
   } else {
     if(pendingAsk) return;
     if(!connected){ toast("Rakip bağlı değil, bağlanınca sorabilirsin"); return; }
@@ -420,6 +423,7 @@ function applyMove(by, kind, value){
 }
 function record(by, kind, value, result){
   if(!validMove(by, kind, value)) { hostCommit(); return; }
+  if(kind==="guess" && result!==S.n && !foundAll(by)) result = -1;
   S.moves.push({ by, kind, value, result });
   if(kind==="guess" && result===S.n){
     S.phase="over"; S.winner=by; S.secrets.host = mySecret();
@@ -450,7 +454,7 @@ function guestHandle(m){
   }
   else if(m.t==="ask"){
     const sec = mySecret(); if(!sec) return;
-    const r = m.kind==="digit" ? countDigit(sec, m.value) : posMatch(sec, m.value);
+    const r = m.kind==="digit" ? countDigit(sec, m.value) : guessAnswer("host", sec, m.value);
     net.send({t:"answer", id:m.id, result:r});
   }
 }
@@ -470,7 +474,7 @@ function notifyTurn(prev){
   if(!myTurn) document.title="Sayı Avı";
   const last = S.moves[S.moves.length-1];
   if(last && prev && S.moves.length>(prev.moves||[]).length && last.by!==me.role){
-    toast(nameOf(last.by)+": "+(last.kind==="digit" ? last.value+" var mı? → "+(last.result? last.result+" tane":"yok") : last.value+" → "+last.result+" yerinde"));
+    toast(nameOf(last.by)+": "+(last.kind==="digit" ? last.value+" var mı? → "+(last.result? last.result+" tane":"yok") : last.value+" → "+(last.result<0 ? "bilemedi" : last.result+" yerinde")));
   }
 }
 
@@ -542,7 +546,7 @@ function histItem(mv, mineView){
   const q=document.createElement("span"); q.className="q";
   const tag=document.createElement("span"); tag.className="tag";
   if(mv.kind==="digit"){ q.textContent = mv.value+" var mı?"; if(mv.result){ tag.classList.add("y"); tag.textContent=mv.result+" tane var"; } else { tag.classList.add("n"); tag.textContent="yok"; } }
-  else { q.textContent = mv.value; if(mv.result===S.n){ tag.classList.add("w"); tag.textContent="Buldu!"; if(mineView) tag.textContent="Buldun!"; } else { tag.classList.add("g"); tag.textContent=mv.result+"/"+S.n+" yerinde"; } }
+  else { q.textContent = mv.value; if(mv.result===S.n){ tag.classList.add("w"); tag.textContent="Buldu!"; if(mineView) tag.textContent="Buldun!"; } else if(mv.result<0){ tag.classList.add("n"); tag.textContent = mineView ? "Bilemedin" : "Bilemedi"; } else { tag.classList.add("g"); tag.textContent=mv.result+"/"+S.n+" yerinde"; } }
   li.append(q, tag); return li;
 }
 function fillHist(el, list, mineView){
