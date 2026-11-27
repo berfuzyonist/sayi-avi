@@ -54,6 +54,32 @@ Room.mount({
     return { n, k: n===3 ? 3 : 4, b: Array(n*n).fill(null), turn: R.starter, x: R.starter, last: -1, win: null, score: R.state && R.state.score || {host:0, guest:0} };
   },
   turnOf(g){ return g && !g.win ? g.turn : null; },
+  bot(R){
+    const g = R.state; if(!g || g.win || g.turn!==R.role) return null;
+    const me = R.role===g.x ? "X" : "O", op = me==="X" ? "O" : "X";
+    const empty = g.b.map((v,i)=>v?null:i).filter(i=>i!==null);
+    const lvl = R.botLevel;
+    if(lvl==="kolay" && Math.random()<.55) return { i: empty[Math.floor(Math.random()*empty.length)] };
+    // 1) win now, 2) block
+    for(const who of [me, op]) for(const i of empty){ const b=g.b.slice(); b[i]=who; if(winner(b,g.n,g.k)) return { i }; }
+    if(g.n===3 && lvl==="zor"){                       // perfect play on 3×3
+      const mm=(b,turn,depth)=>{ const w=winner(b,3,3); if(w) return w.mark===me ? 10-depth : depth-10; const e=b.map((v,i)=>v?null:i).filter(i=>i!==null); if(!e.length) return 0;
+        let best = turn===me ? -99 : 99; for(const i of e){ b[i]=turn; const v=mm(b, turn===me?op:me, depth+1); b[i]=null; best = turn===me ? Math.max(best,v) : Math.min(best,v); } return best; };
+      let bi=empty[0], bv=-99; for(const i of empty){ const b=g.b.slice(); b[i]=me; const v=mm(b,op,1); if(v>bv){ bv=v; bi=i; } } return { i: bi };
+    }
+    // heuristic: score lines that are still open for us / them
+    let best=[], bs=-1;
+    for(const i of empty){
+      let sc = 0;
+      for(const l of lines(g.n,g.k)) if(l.includes(i)){
+        const mine=l.filter(j=>g.b[j]===me).length, theirs=l.filter(j=>g.b[j]===op).length;
+        if(!theirs) sc += 1 + mine*mine*3; if(!mine) sc += theirs*theirs*2;
+      }
+      if(lvl==="kolay") sc += Math.random()*6;
+      if(sc>bs){ bs=sc; best=[i]; } else if(sc===bs) best.push(i);
+    }
+    return { i: best[Math.floor(Math.random()*best.length)] };
+  },
   onAction(R, by, a){
     const g = JSON.parse(JSON.stringify(R.state));
     if(g.win || g.turn!==by) return;

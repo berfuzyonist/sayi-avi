@@ -17,6 +17,16 @@
  *   render(R, el)      -> draw the game into `el` (both sides). Called after every change.
  *   turnOf(g)          (optional) -> "host"|"guest"|null; used to buzz/notify when it becomes your turn
  *   onRound(R)         (optional) -> both sides, when a new round (rematch) begins: reset local UI state
+ *   bot(R)             (optional) -> ROBOT OPPONENT. If present, the join screen shows "🤖 Bot ile oyna".
+ *                        The robot is a hidden copy of this page that joins as the GUEST over a local channel,
+ *                        so all normal hooks (onAction on the host, onMessage, R.store, R.send) work unchanged.
+ *                        bot(R) is called on the robot's page (R.role==="guest", R.isBot===true) after every state
+ *                        change (with a short "thinking" delay) and every 1.5 s; return ONE action object to
+ *                        R.act on its behalf, or null when it has nothing to do (not its turn, waiting…).
+ *                        Do private setup the same way (e.g. pick a secret into R.store, then return {ready…}).
+ *                        R.botLevel is "kolay" | "orta" | "zor" (lobby choice); play noticeably weaker on kolay
+ *                        (random/mistakes) and as strong as is cheap on zor. Keep each call fast (< 50 ms).
+ *   botRealtime        (optional) -> true for real-time games: bot(R) is then polled every 0.4 s
  * }
  *
  * R (passed to every hook):
@@ -30,10 +40,14 @@
  *   R.end({ winner:"host"|"guest"|null, text:"optional line" })  host only: shows end overlay on both phones
  *   R.store.get(k,def) / R.store.set(k,v)   this player's local storage for this room+round (keep secrets here)
  *   R.toast(text), R.buzz(pattern), R.render()
+ *   R.vsBot (this match is against the robot), R.isBot (code is running as the robot), R.botLevel
  */
 (() => {
 "use strict";
-const TEST = new URLSearchParams(location.search).has("test");
+const PARAMS = new URLSearchParams(location.search);
+const TEST = PARAMS.has("test");
+const BOTGUEST = (PARAMS.get("botguest")||"").toUpperCase();   // this page is the hidden robot opponent
+const BOT_NAME = "Robot";
 const ALPH = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const EMOJIS = ["😘","❤️","🤣","😜","🙈","😤","🤔","😎","🔥","👏","😱","🥺"];
 const LS = {
@@ -59,9 +73,9 @@ function rid(){ return Math.random().toString(36).slice(2,10); }
 function el(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
 
 /* ---------- transport ---------- */
-function makeNet(gameId, role, code, h){
-  if(TEST){
-    const bc = new BroadcastChannel("cg-test-"+gameId+"-"+code);
+function makeNet(gameId, role, code, h, local){
+  if(TEST || local){
+    const bc = new BroadcastChannel((local ? "cg-loc-" : "cg-test-")+gameId+"-"+code);
     let up=false;
     const self = { send(m){ bc.postMessage({from:role, m}); }, lossy(m){ self.send(m); }, close(){ bc.close(); }, poke(){} };
     bc.onmessage = e => { if(e.data.from===role) return; if(!up){ up=true; h.up(true); } h.msg(e.data.m); };
@@ -133,6 +147,10 @@ function mount(game){
   const K = { sess:"cg_"+ID+"_session", env:c=>"cg_"+ID+"_env_"+c };
   let me = { role:null, code:null, name: LS.get("cg_name", LS.get("sa_name","")) };
   let env = null, net = null, connected = false, netText = "", lastTurnMine = null, endHidden = false;
+  const isBot = !!BOTGUEST;           // hidden robot page (guest)
+  let botMode = false, botFrame = null; // host page playing against the robot
+  const BOT_SETUP = { key:"botLevel", label:"Robot seviyesi", choices:[["kolay","Kolay"],["orta","Orta"],["zor","Zor"]], def:"orta" };
+  if(isBot) me.name = BOT_NAME;
 
   document.title = game.title + " · Çift Oyunları";
   const root = document.getElementById("room") || document.body.appendChild(el("div"));
@@ -149,6 +167,9 @@ function mount(game){
     get state(){ return env && env.g; }, get settings(){ return (env && env.settings) || {}; },
     get round(){ return env ? env.round : 1; }, get starter(){ return env ? env.starter : "host"; },
     get ended(){ return env && env.end || null; },
+    get isBot(){ return isBot; },                 // true inside the robot's hidden page
+    get vsBot(){ return botMode || isBot || !!(env && env.vsBot); },   // this match is against the robot
+    get botLevel(){ return (env && env.settings && env.settings.botLevel) || "orta"; },
     nameOf(r){ return (env && env.names && env.names[r]) || (r===me.role ? me.name : "Rakip"); },
     get myName(){ return R.nameOf(me.role); }, get oppName(){ return R.nameOf(other(me.role)); },
     gen, loc,
@@ -170,13 +191,14 @@ function mount(game){
   function toast(t){ toastEl.textContent=t; toastEl.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>toastEl.classList.remove("show"),2600); }
   function buzz(p){ try{ navigator.vibrate && navigator.vibrate(p); }catch(e){} }
   function link(){ const u=new URL(location.href); u.search=""; u.hash=""; u.searchParams.set("oda", me.code); if(TEST) u.searchParams.set("test","1"); return u.toString(); }
-  function saveSession(){ const s={role:me.role, code:me.code}; store.set(K.sess, s); SS.set(K.sess, s); if(me.role==="host" && env) store.set(K.env(me.code), env); }
+  function saveSession(){ if(isBot || botMode) return; const s={role:me.role, code:me.code}; store.set(K.sess, s); SS.set(K.sess, s); if(me.role==="host" && env) store.set(K.env(me.code), env); }
   function commit(){ env.v=(env.v||0)+1; saveSession(); net && net.send({t:"env", env}); render(); }
 
   /* --- host side --- */
   function newEnv(){
     const settings = {}; (game.setup||[]).forEach(s=>settings[s.key]=s.def);
-    return { v:0, phase:"lobby", round:1, starter:"host", settings, names:{host:me.name, guest:""}, g:null, end:null, rematch:{host:false,guest:false} };
+    if(botMode) settings.botLevel = BOT_SETUP.def;
+    return { v:0, phase:"lobby", round:1, starter:"host", settings, names:{host:me.name, guest:""}, g:null, end:null, rematch:{host:false,guest:false}, vsBot:botMode };
   }
   function startGame(){
     env.phase="game"; env.end=null; env.rematch={host:false,guest:false};
@@ -205,9 +227,10 @@ function mount(game){
       const prev=env; env=m.env;
       if(!prev || prev.round!==env.round || (prev.phase!=="game" && env.phase==="game")){ endHidden=false; game.onRound && game.onRound(R); }
       render();
+      if(isBot) botSchedule();
     }
     else if(m.t==="g"){ game.onMessage && game.onMessage(R, "host", m.d); }
-    else if(m.t==="emoji"){ gotEmoji(m.e); }
+    else if(m.t==="emoji"){ if(isBot){ if(Math.random()<.6) setTimeout(()=>net.send({t:"emoji", e:["😘","😜","🤣","😎","🔥","👏","🙈","😤"][Math.floor(Math.random()*8)]}), 700+Math.random()*900); } else gotEmoji(m.e); }
   }
 
   /* --- emoji --- */
@@ -222,6 +245,36 @@ function mount(game){
     tray.appendChild(s); });
   emoBtn.onclick=()=>tray.classList.toggle("hidden");
 
+  /* --- robot (runs inside the hidden page) --- */
+  let botTimer = null, lastActV = -1, lastActAt = 0;
+  function botStep(){
+    if(!env || env.phase!=="game") return;
+    if(env.end){ if(env.rematch && env.rematch.host && !env.rematch.guest){ env.rematch.guest=true; net.send({t:"rematch"}); } return; }
+    if(!game.bot) return;
+    if(env.v===lastActV && !game.botRealtime && Date.now()-lastActAt < 3000) return;
+    let a=null; try{ a = game.bot(R); }catch(e){ console.error(e); }
+    if(a!=null){ lastActV=env.v; lastActAt=Date.now(); R.act(a); }
+  }
+  function botSchedule(){
+    clearTimeout(botTimer);
+    const lvl = R.botLevel, base = lvl==="kolay" ? 900 : lvl==="zor" ? 450 : 650;
+    botTimer = setTimeout(botStep, base + Math.random()*700);
+  }
+  if(isBot) setInterval(botStep, game.botRealtime ? 400 : 1500);
+
+  function startBotHost(){
+    botMode = true;
+    me.role="host"; me.code=genCode(); env=newEnv(); env.names.host = me.name || "Sen";
+    net = makeNet(ID, "host", me.code, { name:()=>me.name, status:()=>{},
+      up(ok){ connected=ok; if(ok) commit(); else render(); }, msg: hostMsg }, true);
+    botFrame = document.createElement("iframe");
+    botFrame.setAttribute("aria-hidden","true"); botFrame.tabIndex=-1;
+    botFrame.style.cssText = "position:fixed;left:-20px;top:-20px;width:2px;height:2px;opacity:0;pointer-events:none;border:0";
+    botFrame.src = location.pathname + "?botguest=" + me.code + (TEST ? "&test=1" : "");
+    document.body.appendChild(botFrame);
+    render();
+  }
+
   /* --- start / join / leave --- */
   function startHost(code, restore){
     me.role="host"; me.code=code; env = restore || newEnv(); env.names.host = me.name || env.names.host;
@@ -235,7 +288,7 @@ function mount(game){
     me.role="guest"; me.code=code; env=null; saveSession();
     net = makeNet(ID, "guest", code, { name:()=>me.name, status:t=>{ if(t===netText) return; netText=t; document.querySelectorAll(".netinfo").forEach(e=>e.textContent=t); },
       up(ok){ connected=ok; if(ok){ net.send({t:"hello", name:me.name}); } render(); },
-      msg: guestMsg });
+      msg: guestMsg }, isBot);
     render();
   }
   function leave(ask){
@@ -261,6 +314,7 @@ function mount(game){
     const q=new URLSearchParams(location.search).get("oda"); if(q) inC.value=q.toUpperCase();
     const bJ=el("button","btn","Odaya katıl"); c2.append(inC,bJ); root.appendChild(c2);
     const bH=el("button","btn sec","Yeni oyun kur"); root.appendChild(bH);
+    if(game.bot){ const bB=el("button","btn sec","🤖 Bot ile oyna"); bB.onclick=()=>startBotHost(); root.appendChild(bB); }
     const need=()=>{ if(!me.name){ toast("Önce adını yaz"); inN.focus(); return true; } return false; };
     bJ.onclick=()=>{ if(need()) return; const c=inC.value.trim().toUpperCase(); if(c.length!==5){ toast("Oda kodu 5 karakter"); return; } startGuest(c); };
     bH.onclick=()=>{ if(need()) return; startHost(genCode()); };
@@ -271,7 +325,7 @@ function mount(game){
   }
   function setupPills(editable){
     const box=el("div");
-    (game.setup||[]).forEach(s=>{
+    (game.setup||[]).concat(botMode || (env && env.vsBot) ? [BOT_SETUP] : []).forEach(s=>{
       const c=el("div","card"); c.appendChild(el("label","lbl",s.label));
       const p=el("div","pills");
       s.choices.forEach(([val,lab])=>{ const b=el("div","pill"+(env.settings[s.key]===val?" on":""),lab);
@@ -283,6 +337,13 @@ function mount(game){
   }
   function lobbyHost(){
     root.appendChild(header());
+    if(botMode){
+      const c=el("div","card"); const st=el("div","status"); st.append(el("span","dot "+(connected?"on":"wait")), el("span",null, connected ? "🤖 Robot hazır, seni bekliyor" : "Robot hazırlanıyor…")); c.appendChild(st); root.appendChild(c);
+      root.appendChild(setupPills(true));
+      const b=el("button","btn","Başla"); b.disabled=!connected; b.onclick=startGame; root.appendChild(b);
+      const bl=el("button","btn ghost","Çık"); bl.onclick=()=>leave(false); root.appendChild(bl);
+      return;
+    }
     const c=el("div","card"); c.appendChild(el("label","lbl","Oda kodu")); c.appendChild(el("div","code",me.code));
     const row=el("div","row"); const bS=el("button","btn","Linki gönder"), bC=el("button","btn sec","Kopyala"); row.append(bS,bC); c.appendChild(row); root.appendChild(c);
     bS.onclick=async()=>{ const text=game.icon+" "+game.title+" oynayalım mı? 💌 Oda kodu: "+me.code+"\n"+link();
@@ -338,6 +399,7 @@ function mount(game){
   }
 
   function render(){
+    if(isBot) return;
     root.innerHTML="";
     const inGame = !!(me.role && env && env.phase==="game");
     emoBtn.classList.toggle("hidden", !(me.role && env && env.phase!=="lobby") && !(me.role && connected));
@@ -352,6 +414,7 @@ function mount(game){
   }
 
   /* --- boot --- */
+  if(isBot){ document.documentElement.style.display="none"; startGuest(BOTGUEST); window.__room = { get env(){ return env; }, get me(){ return me; }, R }; return R; }
   const q=(new URLSearchParams(location.search).get("oda")||"").toUpperCase();
   let sess = SS.get(K.sess);
   if(!sess){ const ls=store.get(K.sess,null); if(ls && ls.code && (!q || (ls.role==="guest" && ls.code===q))) sess=ls; }

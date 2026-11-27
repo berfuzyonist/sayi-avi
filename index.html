@@ -24,6 +24,7 @@
 .game small{color:var(--mute);font-size:13px;line-height:1.3}
 .game .tag{position:absolute;top:12px;right:12px;font-size:11px;font-weight:700;color:#1a0f1f;background:var(--acc2);padding:3px 8px;border-radius:999px}
 .game.soon{opacity:.45;pointer-events:none}
+h2.cat{font-size:16px;color:var(--mute);margin:22px 4px 10px;font-weight:700}
 .foot{color:var(--mute);font-size:12px;text-align:center;margin-top:22px}
 </style>
 </head>
@@ -31,7 +32,7 @@
 <div class="wrap">
   <div class="hero">
     <h1>Çift <span>Oyunları</span></h1>
-    <p class="sub">İki kişilik, canlı oyunlar. Oyunu seç, odayı kur, linki eşine gönder.</p>
+    <p class="sub">İki kişilik, canlı oyunlar. Oyunu seç, odayı kur, linki eşine gönder. Yalnızsan 🤖 robota karşı oyna.</p>
   </div>
   <div class="grid" id="grid"></div>
   <p class="foot">Her oyunda 😊 düğmesinden emoji gönderebilirsiniz.</p>
@@ -39,27 +40,60 @@
 <script>
 // id = folder, glow = card accent
 const GAMES = [
-  { id:"sayi",    ic:"🔢", t:"Sayı Avı",          d:"Gizli sayıyı rakam rakam bul", glow:"#ff6f91" },
-  { id:"xox",     ic:"❌", t:"XOX",                d:"3×3'ten 6×6'ya X-O",            glow:"#ffb86b" },
-  { id:"dortbagla", ic:"🔴", t:"Dört Bağla",      d:"Pulları at, 4'ü yan yana diz",   glow:"#ff5a5a" },
-  { id:"amiral",  ic:"🚢", t:"Amiral Battı",       d:"Gemileri yerleştir, filoyu batır", glow:"#5fb8ff" },
-  { id:"sudoku",  ic:"🧩", t:"Sudoku",             d:"Yarış ya da birlikte çöz",      glow:"#4fd1a5" },
-  { id:"pinball", ic:"🎯", t:"Pinball Düellosu",   d:"Aynı anda oyna, skorları yarıştır", glow:"#c77dff" },
-  { id:"adamasmaca", ic:"🪢", t:"Adam Asmaca",    d:"Kelime tut, harf harf bulsun",   glow:"#ffd166" },
-  { id:"kutular", ic:"🔲", t:"Noktalar ve Kutular", d:"Çizgi çek, kutuyu kap",        glow:"#7ee0ff" },
-  { id:"hafiza",  ic:"🃏", t:"Hafıza Kartları",    d:"Eşleri bul, en çok çifti topla", glow:"#ff9ad5" }
-];
-const grid = document.getElementById("grid");
+  // cat: klasik = board classics, kart = cards & dice, kelime = words & knowledge, cift = for couples, hizli = quick & fun
+  { id:"sayi",    ic:"🔢", t:"Sayı Avı",          d:"Gizli sayıyı rakam rakam bul", glow:"#ff6f91", cat:"hizli" },
+  { id:"tavla",   ic:"🎲", t:"Tavla",              d:"Pullarını topla, mars etme!",   glow:"#c08552", cat:"klasik" },
+  { id:"okey101", ic:"🀄", t:"—", d:"", glow:"#000", cat:"skip" },
+  { id:"satranc", ic:"♟️", t:"Satranç",            d:"Şah mat et",                    glow:"#9ad1ff", cat:"klasik" },
+  { id:"dama",    ic:"⚫", t:"Dama",               d:"Türk daması, taşları ye",        glow:"#ff8a6b", cat:"klasik" },
+  { id:"mangala", ic:"🥜", t:"Mangala",            d:"Taşları dağıt, hazineyi doldur", glow:"#e0b25a", cat:"klasik" },
+  { id:"reversi", ic:"⚪", t:"Reversi",            d:"Sıkıştır, rengini çevir",       glow:"#4fd1a5", cat:"klasik" },
+  { id:"dortbagla", ic:"🔴", t:"Dört Bağla",      d:"Pulları at, 4'ü yan yana diz",   glow:"#ff5a5a", cat:"klasik" },
+  { id:"xox",     ic:"❌", t:"XOX",                d:"3×3'ten 6×6'ya X-O",            glow:"#ffb86b", cat:"klasik" },
+  { id:"superxox", ic:"#️⃣", t:"Süper XOX",        d:"XOX'un içinde XOX",            glow:"#ffd166", cat:"klasik" },
+  { id:"bestas",  ic:"⭕", t:"Beştaş",             d:"Beşini yan yana diz",           glow:"#7ee0ff", cat:"klasik" },
+  { id:"dokuztas", ic:"🟤", t:"Dokuz Taş",        d:"Üçle, taş al",                  glow:"#c77dff", cat:"klasik" },
+  { id:"koridor", ic:"🧱", t:"Koridor",            d:"Duvar ör, karşıya ilk sen geç",  glow:"#ff9ad5", cat:"klasik" },
+  { id:"pentago", ic:"🔄", t:"Pentago",            d:"Taş koy, tahtayı çevir",        glow:"#5fb8ff", cat:"klasik" },
+  { id:"amiral",  ic:"🚢", t:"Amiral Battı",       d:"Gemileri yerleştir, filoyu batır", glow:"#5fb8ff", cat:"klasik" },
+  { id:"kutular", ic:"🔲", t:"Noktalar ve Kutular", d:"Çizgi çek, kutuyu kap",        glow:"#7ee0ff", cat:"klasik" },
+  { id:"sos",     ic:"🆘", t:"SOS",                d:"S-O-S yaz, puanı kap",          glow:"#ff6f91", cat:"klasik" },
+  { id:"pisti",   ic:"🃏", t:"Pişti",              d:"Kartı al, piştiyi yap",          glow:"#ff5a5a", cat:"kart" },
+  { id:"domino",  ic:"🁫", t:"Domino",             d:"Taşları eşleştir, elini bitir",  glow:"#f4f0ff", cat:"kart" },
+  { id:"kizmabirader", ic:"🎯", t:"Kızma Birader", d:"Zar at, piyonları eve götür",    glow:"#ffd166", cat:"kart" },
+  { id:"yilanmerdiven", ic:"🐍", t:"Yılan Merdiven", d:"Merdivenle çık, yılandan kaç", glow:"#4fd1a5", cat:"kart" },
+  { id:"yatzy",   ic:"🎲", t:"Yatzy",              d:"5 zar, 13 kategori",            glow:"#ffb86b", cat:"kart" },
+  { id:"hafiza",  ic:"🎴", t:"Hafıza Kartları",    d:"Eşleri bul, en çok çifti topla", glow:"#ff9ad5", cat:"kart" },
+  { id:"kelime",  ic:"🔤", t:"Kelime Düellosu",    d:"5 harfli kelimeyi önce bul",     glow:"#4fd1a5", cat:"kelime" },
+  { id:"adamasmaca", ic:"🪢", t:"Adam Asmaca",    d:"Kelime tut, harf harf bulsun",   glow:"#ffd166", cat:"kelime" },
+  { id:"ish",     ic:"📝", t:"İsim Şehir Hayvan",  d:"Harfi gelen kategoriyi doldur",  glow:"#ff8a6b", cat:"kelime" },
+  { id:"bilgi",   ic:"🧠", t:"Bilgi Yarışması",    d:"Kim daha çok biliyor?",         glow:"#9ad1ff", cat:"kelime" },
+  { id:"sudoku",  ic:"🧩", t:"Sudoku",             d:"Yarış ya da birlikte çöz",      glow:"#4fd1a5", cat:"kelime" },
+  { id:"renkavi", ic:"🎨", t:"Renk Avı",           d:"Gizli renk dizisini bul",        glow:"#c77dff", cat:"kelime" },
+  { id:"tanima",  ic:"💞", t:"Beni Ne Kadar Tanıyorsun?", d:"Eşini ne kadar biliyorsun?", glow:"#ff6f91", cat:"cift" },
+  { id:"cizbil",  ic:"✏️", t:"Çiz Bil",            d:"Sen çiz, o bilsin",              glow:"#ffb86b", cat:"cift" },
+  { id:"tkm",     ic:"✊", t:"Taş Kağıt Makas",    d:"Aynı anda seç, kim kazanacak?",  glow:"#ff9ad5", cat:"hizli" },
+  { id:"kibrit",  ic:"🔥", t:"Kibrit",             d:"Son kibriti alan kaybeder",      glow:"#ff8a6b", cat:"hizli" },
+  { id:"pinball", ic:"🕹️", t:"Pinball Düellosu",   d:"Aynı anda oyna, skorları yarıştır", glow:"#c77dff", cat:"hizli" }
+].filter(g=>g.cat!=="skip");
+const CATS = [["cift","💞 Çiftlere özel"],["klasik","♟️ Masa oyunları"],["kart","🎲 Kart, zar ve şans"],["kelime","🧠 Kelime, bilgi, bulmaca"],["hizli","⚡ Hızlı ve eğlenceli"]];
+const host = document.getElementById("grid");
 const test = new URLSearchParams(location.search).has("test");
-GAMES.forEach(g=>{
-  const a=document.createElement("a"); a.className="game"; a.href=g.id+"/"+(test?"?test=1":""); a.style.setProperty("--glow", g.glow);
-  const ic=document.createElement("div"); ic.className="ic"; ic.textContent=g.ic;
-  const b=document.createElement("b"); b.textContent=g.t;
-  const s=document.createElement("small"); s.textContent=g.d;
-  a.append(ic,b,s);
-  // a game whose page is not there yet is shown greyed out
-  fetch(g.id+"/", {method:"HEAD"}).then(r=>{ if(!r.ok){ a.classList.add("soon"); const t=document.createElement("span"); t.className="tag"; t.textContent="Yakında"; a.appendChild(t); } }).catch(()=>{});
-  grid.appendChild(a);
+host.classList.remove("grid");
+CATS.forEach(([cat, label])=>{
+  const list = GAMES.filter(g=>g.cat===cat); if(!list.length) return;
+  const h=document.createElement("h2"); h.className="cat"; h.textContent=label; host.appendChild(h);
+  const grid=document.createElement("div"); grid.className="grid"; host.appendChild(grid);
+  list.forEach(g=>{
+    const a=document.createElement("a"); a.className="game"; a.href=g.id+"/"+(test?"?test=1":""); a.style.setProperty("--glow", g.glow);
+    const ic=document.createElement("div"); ic.className="ic"; ic.textContent=g.ic;
+    const b=document.createElement("b"); b.textContent=g.t;
+    const s=document.createElement("small"); s.textContent=g.d;
+    a.append(ic,b,s);
+    // a game whose page is not there yet is shown greyed out
+    fetch(g.id+"/", {method:"HEAD"}).then(r=>{ if(!r.ok){ a.classList.add("soon"); const t=document.createElement("span"); t.className="tag"; t.textContent="Yakında"; a.appendChild(t); } }).catch(()=>{});
+    grid.appendChild(a);
+  });
 });
 </script>
 </body>
