@@ -523,6 +523,47 @@ function startCountdown(R){
   newLocalGame(prog); L.mode = "count"; L.countT = 3; lock(true); dirty = true; updateHud();
 }
 
+
+/* ================= robot (simulated opponent) ================= */
+// The hidden robot page cannot really play the physics, so it simulates a believable player:
+// points come in bursts while a ball is "alive", balls drain at random moments, total ≈ level target.
+const BOT_T = { kolay:[2500,6000], orta:[6000,13000], zor:[13000,26000] };   // 3-ball total score range
+const BOT_BALL = { kolay:[20,50], orta:[35,80], zor:[55,120] };              // seconds per ball
+let BOT = null;
+function rnd(a,b){ return a+Math.random()*(b-a); }
+function fast(){ try{ return window.parent.__botFast||1; }catch(e){ return 1; } }   // test-only speed-up
+function botMove(R){
+  RR = R; const g = R.state; if(!g || R.ended) return null;
+  const me = g.p[R.role], lvl = BOT_T[R.botLevel] ? R.botLevel : "orta";
+  if(g.ph === "ready"){ BOT = null; return me.r ? null : { t:"ready" }; }
+  if(g.ph !== "go" || me.d) return null;
+  const now = Date.now();
+  if(!BOT || BOT.round !== R.round){
+    const total = rnd(...BOT_T[lvl]) * g.n / 3, w = [];
+    for(let i=0;i<g.n;i++) w.push(.35 + Math.random());
+    const ws = w.reduce((a,b)=>a+b,0);
+    BOT = { round:R.round, ball:1, s:0, quota:w.map(x=>total*x/ws), t0:now+3000+rnd(800,2500), dur:rnd(...BOT_BALL[lvl])*1000/fast(), got:0, nextHit:0, live:0 };
+  }
+  const B = BOT;
+  if(now < B.t0) return null;                       // countdown / launching
+  if(now - B.live > 700){ B.live = now; R.lossy({ t:"live", s:Math.round(B.s), b:B.ball, d:false, r:R.round }); }
+  const el = now - B.t0;
+  if(el < B.dur){
+    if(now >= B.nextHit){                            // a burst of points
+      const want = B.quota[B.ball-1] * Math.min(1, el / B.dur * rnd(.9, 1.15));
+      if(want > B.got){ let add = (want - B.got) * rnd(.5, 1); add = Math.max(50, Math.round(add/10)*10); B.got += add; B.s += add; }
+      B.nextHit = now + rnd(300, 2200);
+    }
+    return null;
+  }
+  // ball drains
+  const rest = Math.max(0, B.quota[B.ball-1] - B.got); B.s += Math.round(rest/10)*10; B.got = 0;
+  if(B.ball >= g.n){ R.lossy({ t:"live", s:Math.round(B.s), b:B.ball, d:true, r:R.round }); return { t:"prog", s:Math.round(B.s), b:B.ball, d:true }; }
+  B.ball++; B.t0 = now + rnd(2000, 4500); B.dur = rnd(...BOT_BALL[lvl])*1000/fast();
+  R.lossy({ t:"live", s:Math.round(B.s), b:B.ball, d:false, r:R.round });
+  return { t:"prog", s:Math.round(B.s), b:B.ball, d:false };
+}
+
 /* ================= framework hooks ================= */
 Room.mount({
   id: "pinball",
@@ -571,8 +612,10 @@ Room.mount({
   onMessage(R, from, d){
     if(d && d.t === "live" && d.r === R.round){ live.s = +d.s || 0; live.b = +d.b || 1; live.d = !!d.d; live.round = d.r; updateHud(); }
   },
+  bot: botMove,
+  botRealtime: true,
   onRound(R){
-    RR = R; L.mode = "idle"; L.score = 0; L.ball = 1; L.pops = []; L.msgT = 0; L.lanes = [0,0,0]; L.targets = [0,0,0]; L.mult = 1;
+    BOT = null; RR = R; L.mode = "idle"; L.score = 0; L.ball = 1; L.pops = []; L.msgT = 0; L.lanes = [0,0,0]; L.targets = [0,0,0]; L.mult = 1;
     Object.assign(live, { s:0, b:1, d:false, round:R.round }); acked = { b:0, d:false, t:0 }; ovKey = ""; lock(false); dirty = true;
     clearInput(); updateHud();
   },

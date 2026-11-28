@@ -318,6 +318,35 @@ function update(R){
   timer(R);
 }
 
+
+/* ================= robot ================= */
+let BOT = null;   // { key, next }
+const BOT_PACE = { race:{ kolay:24, orta:14, zor:8 }, coop:{ kolay:11, orta:7, zor:4 } };   // seconds per cell
+const BOT_ERR = { kolay:.14, orta:.05, zor:.01 };
+const DIFF_K = { kolay:.75, orta:1, zor:1.35 };
+function botWait(R){ const g=R.state, base=BOT_PACE[g.mode][R.botLevel]||12; let f=1; try{ f=window.parent.__botFast||1; }catch(e){}
+  return 1000*base*DIFF_K[g.diff]*(.55+Math.random()*.9)/f; }   // __botFast: test-only speed-up
+function botMove(R){
+  const g=R.state; if(!g || g.fin || R.ended) return null;
+  const key=R.round+"|"+g.p;
+  if(!BOT || BOT.key!==key) BOT={ key, next: Date.now()+3000+botWait(R) };
+  if(Date.now()<BOT.next) return null;
+  BOT.next=Date.now()+botWait(R);
+  const lvl=R.botLevel, wrong=Math.random()<(BOT_ERR[lvl]||.05);
+  if(g.mode==="race"){
+    const me=g.prog[R.role];
+    return wrong ? { t:"prog", n:me.n, m:me.m+1 } : { t:"prog", n:Math.min(g.E, me.n+1), m:me.m };
+  }
+  // coop: pick an empty cell, preferring ones with the fewest candidates (like a person would)
+  const b=g.b; let best=[], bn=10;
+  for(let i=0;i<81;i++){ if(b[i]!=="0") continue; let m=0; for(const j of PEERS[i]) if(b[j]!=="0") m|=1<<(+b[j]-1); const n=BITS[~m&511];
+    if(n<bn){ bn=n; best=[i]; } else if(n===bn) best.push(i); }
+  if(!best.length) return null;
+  const i=best[Math.floor(Math.random()*best.length)];
+  let d=+g.s[i]; if(wrong){ d=1+Math.floor(Math.random()*9); if(d===+g.s[i]) d=d%9+1; }
+  return { t:"put", i, d };
+}
+
 /* ================= game ================= */
 Room.mount({
   id: "sudoku",
@@ -346,7 +375,9 @@ Room.mount({
     else { g.b=p; g.o=".".repeat(81); g.m=0; g.bad=null; }
     return g;
   },
-  onRound(R){ L=null; setTimeout(()=>R.render(),0); },
+  bot: botMove,
+  botRealtime: true,
+  onRound(R){ L=null; BOT=null; setTimeout(()=>R.render(),0); },
   onAction(R, by, a){
     const g0=R.state; if(!g0 || g0.fin || !a) return;
     if(g0.mode==="race" && a.t==="prog"){

@@ -324,6 +324,50 @@ function openSheet(R){
   L.sheetOpen=true; s.classList.add("open"); setTimeout(()=>s._inp.focus(),250);
 }
 
+
+/* ---------- robot ---------- */
+const TR_FREQ = "AEİNRLIKDMUYTSBOÜŞZGÇHĞVCÖPFJ";
+function botMove(R){
+  RR=R; const g=R.state; if(!g || R.ended) return null;
+  const lvl=R.botLevel;
+  if(R.role===g.setter){
+    if(g.phase==="set"){
+      let pool=BANK.filter(([w])=>{ const n=w.replace(/ /g,"").length; return lvl==="kolay" ? n>=6 : lvl==="zor" ? n<=6 : true; });   // long words are easier to guess
+      if(!pool.length) pool=BANK;
+      const [w,c]=pool[Math.floor(Math.random()*pool.length)];
+      R.store.set("word", w);
+      return { t:"set", pat:patOf(w), hint: lvl==="zor" && Math.random()<.5 ? "" : c };
+    }
+    maybeAnswer(R, false); return null;
+  }
+  if(g.phase!=="play" || g.pending) return null;
+  const used=g.hits+g.wrong, left=ALPHA.split("").filter(c=>!used.includes(c));
+  if(!left.length) return null;
+  const freqPick=()=>{ for(const c of TR_FREQ) if(!used.includes(c)) return c; return left[0]; };
+  if(lvl==="kolay"){
+    if(Math.random()<.5) return { t:"l", l:left[Math.floor(Math.random()*left.length)] };
+    const top=TR_FREQ.split("").filter(c=>!used.includes(c)).slice(0,6);
+    return { t:"l", l:(top.length?top:left)[Math.floor(Math.random()*(top.length||left.length))] };
+  }
+  if(lvl==="orta"){
+    const top=TR_FREQ.split("").filter(c=>!used.includes(c)).slice(0,3);
+    return { t:"l", l: top.length ? (Math.random()<.65 ? top[0] : top[Math.floor(Math.random()*top.length)]) : left[0] };
+  }
+  // zor: candidates from the built-in list that fit the revealed pattern
+  const cands=BANK.map(x=>x[0]).filter(w=>{
+    if(patOf(w)!==g.pat) return false;
+    for(let i=0;i<w.length;i++){ const r=g.rev[i];
+      if(r!=="_"){ if(w[i]!==r) return false; } else if(w[i]!==" " && used.includes(w[i])) return false; }
+    return true; });
+  if(cands.length===1 && g.rev.indexOf("_")>=0) return { t:"word", w:cands[0] };
+  if(cands.length){
+    const cnt={}; cands.forEach(w=>new Set(w).forEach(c=>{ if(left.includes(c)) cnt[c]=(cnt[c]||0)+1; }));
+    let best=null, bv=-1; for(const c of TR_FREQ) if(cnt[c]>bv){ bv=cnt[c]; best=c; }
+    if(best && bv>0) return { t:"l", l:best };
+  }
+  return { t:"l", l:freqPick() };
+}
+
 /* ---------- game ---------- */
 Room.mount({
   id: "adamasmaca",
@@ -349,6 +393,7 @@ Room.mount({
     if(g.phase==="set" || g.phase==="reveal" || g.pending) return g.setter;
     return g.guesser;
   },
+  bot: botMove,
   onRound(){ resetLocal(); if(sheet){ sheet.classList.remove("open"); } },
   onAction(R, by, a){
     const g=clone(R.state); if(!a) return;
