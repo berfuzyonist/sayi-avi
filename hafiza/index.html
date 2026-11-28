@@ -90,6 +90,41 @@ let ui = null;             // {key, els[], prevOwn[], prevVis[], clearT[]}
 let pend = new Set();      // taps sent but not yet reflected, to swallow double taps
 let pendSeq = -1;
 
+
+/* ---------- robot: remembers what it has seen face-up (its own and the human's flips) ---------- */
+const FORGET = { kolay:.6, orta:.3, zor:.05 };
+const bm = { round:-1, mem:{}, seen:new Set(), timer:null };
+function botObserve(R){
+  const g = R.state; if(!g) return;
+  if(bm.round!==R.round){ bm.round=R.round; bm.mem={}; bm.seen=new Set(); }
+  const f = FORGET[R.botLevel] ?? .3;
+  for(const i of g.up){                       // only cards that are face-up right now
+    const key = g.seq + ":" + i; if(bm.seen.has(key)) continue; bm.seen.add(key);
+    if(Math.random() >= f) bm.mem[i] = g.d[i];
+  }
+  for(const i in bm.mem) if(g.o[i]) delete bm.mem[i];
+}
+function botPlay(R){
+  if(!bm.timer) bm.timer = setInterval(()=>botObserve(R), 120);
+  botObserve(R);
+  const g = R.state; if(!g || g.done || g.show || g.turn!==R.role || g.up.length>=2) return null;
+  const avail = []; for(let i=0;i<g.n;i++) if(!g.o[i] && !g.up.includes(i)) avail.push(i);
+  if(!avail.length) return null;
+  const rnd = a => a[Math.floor(Math.random()*a.length)];
+  const unknown = avail.filter(i => !(i in bm.mem));
+  const fresh = () => ({ t:"flip", i: unknown.length ? rnd(unknown) : rnd(avail) });
+  if(g.up.length===1){
+    const k = g.d[g.up[0]];                   // the card it just turned over is visible to both
+    const m = avail.find(i => bm.mem[i]===k);
+    return m!=null ? { t:"flip", i:m } : fresh();
+  }
+  const by = {};
+  for(const i of avail) if(i in bm.mem) (by[bm.mem[i]] = by[bm.mem[i]] || []).push(i);
+  const pairs = Object.values(by).filter(a => a.length>=2);
+  if(pairs.length) return { t:"flip", i: pairs[0][0] };
+  return fresh();
+}
+
 Room.mount({
   id: "hafiza",
   title: "Hafıza Kartları",
@@ -116,6 +151,7 @@ Room.mount({
              seq: 0, last: null, done: 0, score: prev && prev.score || {host:0, guest:0, draw:0} };
   },
   turnOf(g){ return g && !g.done ? g.turn : null; },
+  bot(R){ return botPlay(R); },
   onAction(R, by, a){
     const s = R.state; if(!s || s.done || s.show || s.turn!==by || R.ended) return;
     const i = a && a.i;
