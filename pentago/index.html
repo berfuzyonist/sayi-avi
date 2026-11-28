@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Pentago</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.pg .turn{margin-bottom:10px}
+.score{display:flex;justify-content:center;align-items:center;gap:12px;margin-bottom:6px;font-weight:700;font-size:15px}
+.score .m{display:inline-block;width:14px;height:14px;border-radius:50%;vertical-align:-2px;margin:0 5px}
+.m.h,.mb.h{background:radial-gradient(circle at 35% 30%,#ffe2ea,var(--p1) 50%,#a12a4c)}
+.m.g,.mb.g{background:radial-gradient(circle at 35% 30%,#e2f3ff,var(--p2) 50%,#215f9c)}
+.rrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:400px;margin:0 auto;transition:opacity .2s}
+.rrow.off{visibility:hidden}
+.rrow .pair{display:flex;justify-content:center;gap:14px}
+.rb{width:52px;height:44px;border-radius:14px;border:1px solid var(--line);background:var(--card2);color:var(--text);font-size:24px;font-weight:800;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;animation:pop .3s ease;font-family:inherit}
+.rb:active{transform:scale(.9);background:var(--acc);color:#1a0f1f}
+.rb.hint{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#1a0f1f;border-color:transparent}
+.pboard{display:grid;grid-template-columns:1fr 1fr;gap:3%;max-width:400px;margin:8px auto;aspect-ratio:1;padding:3%;border-radius:20px;
+  background:linear-gradient(160deg,#2a2245,#191430);box-shadow:0 12px 30px #0007, inset 0 0 0 1px #ffffff12}
+.quad{display:grid;grid-template-columns:repeat(3,1fr);gap:6%;padding:7%;border-radius:16px;
+  background:linear-gradient(150deg,#b3473f,#7d2a2d);box-shadow:0 6px 14px #0008, inset 0 2px 0 #ffffff25, inset 0 -3px 0 #0003;
+  transition:transform .55s cubic-bezier(.35,1.25,.5,1)}
+.quad.sel{box-shadow:0 0 0 3px var(--acc2),0 6px 14px #0008}
+.hole{position:relative;border-radius:50%;background:radial-gradient(circle at 50% 40%,#3d1416,#5b1f22 70%);box-shadow:inset 0 3px 5px #0008;aspect-ratio:1}
+.hole.can{cursor:pointer}
+.hole.can::after{content:"";position:absolute;inset:34%;border-radius:50%;background:#fff3}
+.mb{position:absolute;inset:6%;border-radius:50%;box-shadow:0 3px 6px #000a}
+.mb.new{animation:drop .35s cubic-bezier(.3,1.5,.5,1)}
+@keyframes drop{0%{transform:scale(1.6);opacity:0}100%{transform:scale(1);opacity:1}}
+.mb.last{box-shadow:0 3px 6px #000a,0 0 0 2px #fff9}
+.mb.win{animation:wn .9s infinite;box-shadow:0 0 0 3px var(--ok),0 0 16px var(--ok)}
+@keyframes wn{50%{transform:scale(.86)}}
+.phint{text-align:center;color:var(--mute);font-size:14px;margin-top:10px;min-height:22px}
+.undo{display:block;margin:8px auto 0}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const MK = { host:"h", guest:"g" };
+const oth = r => r==="host" ? "guest" : "host";
+// cell index i = r*6+c ; quadrant q: 0 TL,1 TR,2 BL,3 BR
+const qcell = (q,k) => ((q>>1)*3 + Math.floor(k/3))*6 + (q&1)*3 + k%3;
+function rot(b, q, d){ // b: array; d=1 clockwise, -1 counter
+  const o=b.slice();
+  for(let r=0;r<3;r++) for(let c=0;c<3;c++){
+    const src = d===1 ? (2-c)*3+r : c*3+(2-r);
+    o[qcell(q, r*3+c)] = b[qcell(q, src)];
+  }
+  return o;
+}
+const LINES=[];
+(()=>{ const dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  for(let r=0;r<6;r++) for(let c=0;c<6;c++) for(const [dr,dc] of dirs){
+    const l=[]; for(let k=0;k<5;k++){ const rr=r+dr*k, cc=c+dc*k; if(rr<0||rr>5||cc<0||cc>5) break; l.push(rr*6+cc); }
+    if(l.length===5) LINES.push(l); } })();
+function fives(b){ const res={ h:false, g:false, cells:[] };
+  for(const l of LINES){ const v=b[l[0]]; if(v!=="." && l.every(i=>b[i]===v)){ res[v]=true; for(const i of l) if(!res.cells.includes(i)) res.cells.push(i); } }
+  return res; }
+function hasFive(b, m){ for(const l of LINES) if(l.every(i=>b[i]===m)) return true; return false; }
+
+/* ---------- robot ---------- */
+const W=[0,1,6,32,160];
+function evalB(b, me, op){
+  let s=0;
+  for(const l of LINES){ let m=0,o=0; for(const i of l){ if(b[i]===me) m++; else if(b[i]===op) o++; }
+    if(!o && m) s+=W[m]; else if(!m && o) s-=W[o]*1.15; }
+  for(const i of [7,10,25,28]){ if(b[i]===me) s+=2; else if(b[i]===op) s-=2; }
+  return s;
+}
+// value of a finished move (after rotation) for player me
+function moveVal(b2, me, op){
+  const a=hasFive(b2,me), z=hasFive(b2,op);
+  if(a && !z) return 1e6; if(z && !a) return -1e6; if(a && z) return -50;
+  return evalB(b2, me, op);
+}
+function oppCanWin(b, me, op){ // can op win on their next turn?
+  for(let i=0;i<36;i++){ if(b[i]!==".") continue;
+    const b1=b.slice(); b1[i]=op; if(hasFive(b1,op)) return true;
+    for(let q=0;q<4;q++) for(const d of [1,-1]){ const b2=rot(b1,q,d); if(hasFive(b2,op) && !hasFive(b2,me)) return true; } }
+  return false;
+}
+function oppBestReply(b, me, op){ // min over op replies of my eval
+  let worst=Infinity;
+  for(let i=0;i<36;i++){ if(b[i]!==".") continue;
+    const b1=b.slice(); b1[i]=op; if(hasFive(b1,op)) return -1e6;
+    for(let q=0;q<4;q++) for(const d of [1,-1]){ const v=moveVal(rot(b1,q,d), me, op); if(v<worst) worst=v; if(worst<=-1e6) return worst; } }
+  return worst===Infinity ? 0 : worst;
+}
+function botPlan(b, me, lvl, fixedI){
+  const op = me==="h" ? "g" : "h", cands=[];
+  for(let i=0;i<36;i++){
+    if(fixedI!=null ? i!==fixedI : b[i]!==".") continue;
+    const b1=b.slice(); b1[i]=me;
+    if(fixedI==null && hasFive(b1,me)){ if(lvl!=="kolay" || Math.random()<.6) return { i, q:0, d:1 }; }
+    for(let q=0;q<4;q++) for(const d of [1,-1]){ const b2=rot(b1,q,d); cands.push({ i, q, d, b2, v:moveVal(b2,me,op) }); }
+  }
+  if(!cands.length) return null;
+  if(lvl==="kolay"){ for(const c of cands) c.v = (c.v>=1e6 && Math.random()<.6 ? 1e6 : 0) + Math.random()*40 + Math.max(-300, Math.min(300, c.v))*.15; }
+  cands.sort((a,b)=>b.v-a.v);
+  if(lvl==="kolay") return cands[0];
+  if(cands[0].v>=1e6) return cands[0];
+  if(lvl==="orta"){
+    for(const c of cands.slice(0,5)) if(!oppCanWin(c.b2, me, op)) return c;
+    return cands[0];
+  }
+  // zor: 2-ply over the best few
+  let best=null, bv=-Infinity;
+  for(const c of cands.slice(0,12)){ const v=oppBestReply(c.b2, me, op)+Math.random()*.5; if(v>bv){ bv=v; best=c; } }
+  return best;
+}
+let plan=null;
+
+/* ---------- UI ---------- */
+let ui=null, animRc=-1, animMv=-1;
+function build(R, el){
+  el.innerHTML="";
+  const root=document.createElement("div"); root.className="pg";
+  root.innerHTML='<div class="turn"></div><div class="score"></div><div class="rrow top"></div><div class="pboard"></div><div class="rrow bot"></div><div class="phint"></div>';
+  el.appendChild(root);
+  const bd=root.querySelector(".pboard"), quads=[], holes=[];
+  for(let q=0;q<4;q++){ const Q=document.createElement("div"); Q.className="quad"; bd.appendChild(Q); quads.push(Q);
+    for(let k=0;k<9;k++){ const i=qcell(q,k), h=document.createElement("div"); h.className="hole";
+      h.onclick=()=>{ if(h.classList.contains("can")) R.act({ t:"p", i }); }; Q.appendChild(h); holes[i]=h; } }
+  const mkRow=(row, qs)=>{ for(const q of qs){ const p=document.createElement("div"); p.className="pair";
+      for(const [d,s] of [[-1,"↺"],[1,"↻"]]){ const b=document.createElement("button"); b.className="rb"; b.textContent=s; b.dataset.q=q; b.dataset.d=d;
+        b.setAttribute("aria-label", (d===1?"saat yönünde":"saat yönünün tersine")+" döndür");
+        b.onclick=()=>R.act({ t:"r", q, d }); p.appendChild(b); }
+      row.appendChild(p); } };
+  mkRow(root.querySelector(".rrow.top"), [0,1]); mkRow(root.querySelector(".rrow.bot"), [2,3]);
+  ui={ el, root, quads, holes, turn:root.querySelector(".turn"), score:root.querySelector(".score"),
+    rows:root.querySelectorAll(".rrow"), hint:root.querySelector(".phint") };
+}
+
+Room.mount({
+  id: "pentago",
+  title: "Pentago",
+  icon: "🔄",
+  tagline: "Taşını koy, bir çeyreği çevir, beşi yan yana getir.",
+  rules: [
+    "Sırası gelen boş bir deliğe taşını koyar, sonra dört çeyrekten birini 90° sağa ya da sola çevirir.",
+    "Beş taşını yan yana, alt alta ya da çapraz dizen kazanır.",
+    "Taşı koyunca beşli olduysa çevirmeden kazanırsın; yoksa beşli çevirmeden sonra kontrol edilir.",
+    "Çevirme ikinizin de beşlisini tamamlarsa ya da tahta dolarsa berabere.",
+    "Çevirmeden önce koyduğun taşı geri alabilirsin."
+  ],
+  setup: [],
+  init(R){
+    return { b:".".repeat(36), ph:"p", turn:R.starter, mv:0, rc:0, lp:-1, lr:null, win:null,
+      score: R.state && R.state.score || { host:0, guest:0 } };
+  },
+  turnOf(g){ return g && !g.win ? g.turn : null; },
+  onRound(){ plan=null; animRc=-1; animMv=-1; },
+  bot(R){
+    const g=R.state; if(!g || g.win || g.turn!==R.role) return null;
+    const me=MK[R.role], b=g.b.split("");
+    if(g.ph==="p"){
+      plan=botPlan(b, me, R.botLevel); if(!plan) return null;
+      plan.mv=g.mv; return { t:"p", i:plan.i };
+    }
+    if(!plan || plan.mv!==g.mv || plan.i!==g.lp){ const bb=b.slice(); bb[g.lp]="."; plan=botPlan(bb, me, R.botLevel, g.lp); if(!plan) return null; plan.mv=g.mv; }
+    return { t:"r", q:plan.q, d:plan.d };
+  },
+  onAction(R, by, a){
+    const g=JSON.parse(JSON.stringify(R.state));
+    if(g.win || g.turn!==by || !a) return;
+    const me=MK[by], b=g.b.split("");
+    const fin=()=>"Skor: "+R.nameOf("host")+" "+g.score.host+" – "+g.score.guest+" "+R.nameOf("guest");
+    if(a.t==="p" && g.ph==="p"){
+      const i=a.i; if(!Number.isInteger(i)||i<0||i>35||b[i]!==".") return;
+      b[i]=me; g.b=b.join(""); g.lp=i; g.mv++;
+      const f=fives(b);
+      if(f[me]){ g.win=f.cells; g.score[by]++; R.setState(g); R.end({ winner:by, text:"Çevirmeye gerek kalmadan beşli! "+fin() }); return; }
+      g.ph="r"; R.setState(g); return;
+    }
+    if(a.t==="u" && g.ph==="r"){ b[g.lp]="."; g.b=b.join(""); g.lp=-1; g.ph="p"; g.mv++; R.setState(g); return; }
+    if(a.t==="r" && g.ph==="r"){
+      const q=a.q, d=a.d; if(!Number.isInteger(q)||q<0||q>3||(d!==1&&d!==-1)) return;
+      const nb=rot(b,q,d); g.b=nb.join(""); g.rc++; g.lr={ q, d };
+      // follow the last marble through the rotation
+      if(g.lp>=0){ for(let k=0;k<9;k++) if(qcell(q,k)===g.lp){ const r=Math.floor(k/3), c=k%3; const nk = d===1 ? c*3+(2-r) : (2-c)*3+r; g.lp=qcell(q,nk); break; } }
+      const f=fives(nb), op=oth(by);
+      if(f.h && f.g){ g.win=f.cells; R.setState(g); R.end({ winner:null, text:"İkiniz de aynı anda beşli yaptınız! "+fin() }); return; }
+      if(f.h || f.g){ const w=f.h?"host":"guest"; g.win=f.cells; g.score[w]++; R.setState(g);
+        R.end({ winner:w, text:(w!==by?"Çevirme rakibe beşli kazandırdı! ":"")+fin() }); return; }
+      if(!nb.includes(".")){ g.win=[]; R.setState(g); R.end({ winner:null, text:"Tahta doldu. "+fin() }); return; }
+      g.turn=op; g.ph="p"; g.mv++; R.setState(g); return;
+    }
+  },
+  render(R, el){
+    const g=R.state; if(!g) return;
+    if(!ui || ui.el!==el || !el.contains(ui.root)) build(R, el);
+    const me=R.role, op=R.other, mine=g.turn===me && !g.win && !R.ended;
+    ui.turn.className="turn "+(mine?"me":"them");
+    ui.turn.textContent = g.win ? (R.ended && R.ended.winner ? (R.ended.winner===me?"Kazandın! 🎉":R.oppName+" kazandı") : "Berabere")
+      : mine ? (g.ph==="p" ? "Sıra sende — taşını koy" : "Şimdi bir çeyreği çevir")
+      : (g.ph==="p" ? "Sıra "+R.loc(R.oppName) : R.oppName+" çeyrek çeviriyor…");
+    ui.score.innerHTML='<span class="who host"></span><span>–</span><span class="who guest"></span>';
+    const [sh,,sg]=ui.score.children;
+    sh.innerHTML='<i class="m h"></i>'; sh.append((me==="host"?"Sen":R.nameOf("host"))+" "+g.score.host);
+    sg.textContent=g.score.guest+" "+(me==="guest"?"Sen":R.nameOf("guest")); sg.insertAdjacentHTML("beforeend",'<i class="m g"></i>');
+    const b=g.b, fresh=animMv!==g.mv; animMv=g.mv;
+    for(let i=0;i<36;i++){ const h=ui.holes[i], v=b[i];
+      h.className="hole"+(mine && g.ph==="p" && v==="." ? " can":"");
+      const cur=h.firstChild;
+      if(v==="."){ if(cur) cur.remove(); continue; }
+      const cls="mb "+v+(i===g.lp?" last":"")+(g.win && g.win.includes(i)?" win":"");
+      if(cur && cur.dataset.v===v){ cur.className=cls+(cur.classList.contains("new")?" new":""); }
+      else { if(cur) cur.remove(); const m=document.createElement("div"); m.dataset.v=v; m.className=cls+(fresh && i===g.lp && g.ph==="r"?" new":""); h.appendChild(m); }
+    }
+    // rotation animation (once per rotation)
+    if(animRc!==g.rc){
+      if(animRc>=0 && g.lr){ const Q=ui.quads[g.lr.q];
+        Q.style.transition="none"; Q.style.transform="rotate("+(-90*g.lr.d)+"deg)"; Q.style.zIndex=2; void Q.offsetWidth;
+        Q.style.transition=""; Q.style.transform="rotate(0deg)"; setTimeout(()=>{ Q.style.zIndex=""; }, 600); }
+      animRc=g.rc;
+    }
+    const rotMode = mine && g.ph==="r";
+    ui.rows.forEach(r=>r.classList.toggle("off", !rotMode));
+    ui.quads.forEach(Q=>Q.classList.toggle("sel", rotMode));
+    ui.hint.innerHTML="";
+    if(rotMode){ ui.hint.textContent="Oklardan biriyle bir çeyreği çevir. ";
+      const u=document.createElement("button"); u.className="btn sec small undo"; u.textContent="↩ Taşı geri al"; u.onclick=()=>R.act({ t:"u" }); ui.hint.appendChild(u); }
+    else if(mine) ui.hint.textContent="Boş bir deliğe dokun.";
+    else if(!g.win) ui.hint.textContent=R.oppName+" düşünüyor…";
+  }
+});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Koridor</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.kq .turn{margin-bottom:10px}
+.chip{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 12px;font-weight:700;font-size:15px}
+.chip.opp{margin-bottom:8px}.chip.mine{margin-top:8px}
+.chip .nm{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip .dotp{width:16px;height:16px;border-radius:50%;flex:none}
+.chip .dotp.host{background:radial-gradient(circle at 35% 30%,#ffd0dc,var(--p1) 55%,#b8345a)}
+.chip .dotp.guest{background:radial-gradient(circle at 35% 30%,#d6efff,var(--p2) 55%,#2c74b8)}
+.chip .sc{color:var(--mute);font-weight:600;font-size:13px}
+.wl{display:flex;gap:3px;align-items:center;flex:none}
+.wl i{display:block;width:4px;height:16px;border-radius:2px;background:var(--acc2)}
+.wl i.off{background:#ffffff1a}
+.wl b{font-size:13px;margin-left:5px;color:var(--mute)}
+.bwrap{width:100%;max-width:400px;margin:0 auto}
+.board{position:relative;width:100%;aspect-ratio:1;background:linear-gradient(160deg,#3a2c22,#2a1f19);border-radius:14px;box-shadow:0 12px 30px #0007, inset 0 0 0 2px #ffffff10;touch-action:manipulation}
+.board.flip{transform:rotate(180deg)}
+.inner{position:absolute;inset:3%}
+.cell{position:absolute;border-radius:6px;background:linear-gradient(160deg,#6b5141,#56402f);box-shadow:inset 0 -2px 0 #0003, inset 0 1px 0 #ffffff14;transition:background .2s}
+.cell.g0{background:linear-gradient(160deg,#8a4a63,#6a3550)}
+.cell.g8{background:linear-gradient(160deg,#3f6488,#2f4c6c)}
+.cell.tgt{cursor:pointer}
+.cell.tgt::after{content:"";position:absolute;inset:30%;border-radius:50%;background:#fff;opacity:.55;animation:tp 1.2s infinite}
+@keyframes tp{50%{opacity:.25;transform:scale(.8)}}
+.cell.prev{box-shadow:inset 0 0 0 2px #ffffff40}
+.pawn{position:absolute;border-radius:50%;transition:left .28s cubic-bezier(.3,1.4,.5,1),top .28s cubic-bezier(.3,1.4,.5,1);pointer-events:none;z-index:3}
+.pawn::after{content:"";position:absolute;inset:0;border-radius:50%}
+.pawn.host::after{background:radial-gradient(circle at 35% 30%,#ffe2ea,var(--p1) 50%,#a12a4c);box-shadow:0 3px 8px #0009}
+.pawn.guest::after{background:radial-gradient(circle at 35% 30%,#e2f3ff,var(--p2) 50%,#215f9c);box-shadow:0 3px 8px #0009}
+.pawn.me::before{content:"";position:absolute;inset:-12%;border-radius:50%;border:2px solid #fff8;animation:ring 1.6s infinite}
+@keyframes ring{50%{transform:scale(1.12);opacity:.3}}
+.wall{position:absolute;border-radius:3px;z-index:2;box-shadow:0 2px 5px #0008}
+.wall.host{background:linear-gradient(90deg,#ffb3c6,var(--p1))}
+.wall.guest{background:linear-gradient(90deg,#b8e0ff,var(--p2))}
+.wall.new{animation:wdrop .35s ease}
+@keyframes wdrop{0%{transform:scale(1.5);opacity:0}100%{transform:scale(1);opacity:1}}
+.wall.ghost{z-index:4;opacity:.85;box-shadow:0 0 0 2px #fff6, 0 0 14px #fff6;animation:gh 1s infinite}
+.wall.ghost.ok{background:var(--ok)} .wall.ghost.bad{background:#ff5a5a}
+@keyframes gh{50%{opacity:.5}}
+.ix{position:absolute;z-index:5;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.ix::after{content:"";width:28%;height:28%;border-radius:50%;background:var(--acc2);box-shadow:0 0 6px var(--acc2);opacity:.8}
+.ix.sel::after{width:46%;height:46%;background:#fff;box-shadow:0 0 10px #fff}
+.ix:active::after{transform:scale(1.5)}
+.modes{display:flex;gap:8px;margin-top:10px}
+.modes .pill{padding:12px 6px;font-size:16px}
+.modes .pill.dis{opacity:.35;pointer-events:none}
+.wctl{margin-top:10px;min-height:52px}
+.wctl .hint{text-align:center;color:var(--mute);font-size:14px;padding:6px 4px}
+.wctl .row{gap:8px}
+.wctl .btn{margin-top:0;padding:13px 6px;font-size:16px}
+.wctl .btn.on{outline:2px solid var(--acc2)}
+.wctl .why{text-align:center;color:#ff8a8a;font-size:13px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const N = 9, GOAL = { host: 0, guest: 8 };
+const oth = r => r==="host" ? "guest" : "host";
+// wall code: ((r*8+c)*2 + vertical)*2 + (owner guest)
+const wEnc = (r,c,v,own) => (((r*8+c)*2 + (v?1:0))*2 + (own==="guest"?1:0));
+const wDec = k => { const own = k&1 ? "guest" : "host"; k >>= 1; const v = k&1; k >>= 1; return { r: Math.floor(k/8), c: k%8, v: !!v, own }; };
+function sets(ws){ const H=new Set(), V=new Set(); for(const k of ws){ const w=wDec(k); (w.v?V:H).add(w.r*8+w.c); } return {H,V}; }
+function blocked(S, a, b){ // a,b adjacent cell indices
+  const ar=Math.floor(a/N), ac=a%N, br=Math.floor(b/N), bc=b%N;
+  if(ar!==br){ const r=Math.min(ar,br), c=ac; return (c<8 && S.H.has(r*8+c)) || (c>0 && S.H.has(r*8+c-1)); }
+  const c=Math.min(ac,bc), r=ar; return (r<8 && S.V.has(r*8+c)) || (r>0 && S.V.has((r-1)*8+c));
+}
+const DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+function step(i, d){ const r=Math.floor(i/N)+d[0], c=i%N+d[1]; return r<0||r>=N||c<0||c>=N ? -1 : r*N+c; }
+function nbrs(S, i){ const out=[]; for(const d of DIRS){ const j=step(i,d); if(j>=0 && !blocked(S,i,j)) out.push(j); } return out; }
+function distMap(S, goalRow){ // BFS from goal row outward: distance of every cell to goal
+  const D=new Array(N*N).fill(Infinity), q=[];
+  for(let c=0;c<N;c++){ D[goalRow*N+c]=0; q.push(goalRow*N+c); }
+  for(let h=0;h<q.length;h++){ const i=q[h]; for(const j of nbrs(S,i)) if(D[j]===Infinity){ D[j]=D[i]+1; q.push(j); } }
+  return D;
+}
+function dist(S, from, goalRow){ return distMap(S, goalRow)[from]; }
+function pawnMoves(S, p, o){
+  const out=[];
+  for(const d of DIRS){
+    const n=step(p,d); if(n<0 || blocked(S,p,n)) continue;
+    if(n!==o){ out.push(n); continue; }
+    const j=step(o,d);
+    if(j>=0 && !blocked(S,o,j)){ out.push(j); continue; }
+    for(const e of DIRS){ if(e[0]===d[0] && e[1]===d[1]) continue; if(e[0]===-d[0] && e[1]===-d[1]) continue;
+      const s=step(o,e); if(s>=0 && s!==p && !blocked(S,o,s) && !out.includes(s)) out.push(s); }
+  }
+  return out;
+}
+// returns null if ok, else reason text
+function wallProblem(g, r, c, v){
+  if(!(r>=0&&r<8&&c>=0&&c<8)) return "Geçersiz yer";
+  const S=sets(g.w), k=r*8+c;
+  if(!v){ if(S.H.has(k) || (c>0&&S.H.has(k-1)) || (c<7&&S.H.has(k+1))) return "Başka bir duvarla çakışıyor"; }
+  else { if(S.V.has(k) || (r>0&&S.V.has(k-8)) || (r<7&&S.V.has(k+8))) return "Başka bir duvarla çakışıyor"; }
+  if((v?S.H:S.V).has(k)) return "Başka bir duvarı kesiyor";
+  (v?S.V:S.H).add(k);
+  if(dist(S, g.p.host, GOAL.host)===Infinity || dist(S, g.p.guest, GOAL.guest)===Infinity) return "Bu duvar yolu tamamen kapatır";
+  return null;
+}
+
+/* ---------- robot ---------- */
+function botMove(g, me, lvl){
+  const op=oth(me), S=sets(g.w);
+  const moves=pawnMoves(S, g.p[me], g.p[op]);
+  const Dme=distMap(S, GOAL[me]);
+  // instant win
+  for(const m of moves) if(Math.floor(m/N)===GOAL[me]) return { t:"m", i:m };
+  const bestMove=()=>{ let b=[], bv=Infinity; for(const m of moves){ const v=Dme[m]; if(v<bv){ bv=v; b=[m]; } else if(v===bv) b.push(m); } return { t:"m", i:b[Math.floor(Math.random()*b.length)] }; };
+  const myD=Dme[g.p[me]], opD=dist(S, g.p[op], GOAL[op]);
+  const rnd=a=>a[Math.floor(Math.random()*a.length)];
+  if(lvl==="kolay"){
+    if(Math.random()<.3) return { t:"m", i:rnd(moves) };
+    if(g.left[me]>0 && Math.random()<.15){
+      for(let tries=0;tries<30;tries++){ const r=Math.floor(Math.random()*8), c=Math.floor(Math.random()*8), v=Math.random()<.5;
+        if(!wallProblem(g,r,c,v)) return { t:"w", r, c, v }; }
+    }
+    return bestMove();
+  }
+  if(g.left[me]<=0) return bestMove();
+  // opponent is ahead? (it's our move, so we're fine if myD <= opD)
+  const behind = lvl==="zor" ? opD < myD || (opD<=2 && opD<=myD) : opD < myD-1 || opD<=1;
+  if(!behind) return bestMove();
+  if(lvl==="orta" && Math.random()<.35) return bestMove();
+  // evaluate walls
+  let best=null, bv=-Infinity;
+  const opPos=g.p[op], opR=Math.floor(opPos/N), opC=opPos%N;
+  for(let r=0;r<8;r++) for(let c=0;c<8;c++) for(const v of [false,true]){
+    if(lvl==="orta" && (Math.abs(r-opR)>2 || Math.abs(c-opC)>2)) continue;
+    const S2=sets(g.w), k=r*8+c;
+    if(!v){ if(S2.H.has(k)||(c>0&&S2.H.has(k-1))||(c<7&&S2.H.has(k+1))||S2.V.has(k)) continue; S2.H.add(k); }
+    else { if(S2.V.has(k)||(r>0&&S2.V.has(k-8))||(r<7&&S2.V.has(k+8))||S2.H.has(k)) continue; S2.V.add(k); }
+    const nop=dist(S2, opPos, GOAL[op]); if(nop===Infinity) continue;
+    const nme=dist(S2, g.p[me], GOAL[me]); if(nme===Infinity) continue;
+    const gain=(nop-opD) - (nme-myD);
+    const sc=gain*10 + (nop-opD)*2 - Math.abs(r-opR)*.3 + Math.random();
+    if(sc>bv){ bv=sc; best={ t:"w", r, c, v, gain }; }
+  }
+  if(best && best.gain>=1){ delete best.gain; return best; }
+  return bestMove();
+}
+
+let ui = null;          // persistent DOM
+let mode = "pawn", sel = null, ori = false, animMv = -1, uiTurn = null;
+
+function cellBox(r,c){ const u=100/11; return { left:c*1.25*u, top:r*1.25*u, w:u }; }
+function wallBox(r,c,v){ const u=100/11;
+  return v ? { left:(c*1.25+1)*u, top:r*1.25*u, w:.25*u, h:2.25*u } : { left:c*1.25*u, top:(r*1.25+1)*u, w:2.25*u, h:.25*u }; }
+function place(e, b){ e.style.left=b.left+"%"; e.style.top=b.top+"%"; e.style.width=(b.w)+"%"; e.style.height=(b.h!=null?b.h:b.w)+"%"; }
+
+function build(R, el){
+  el.innerHTML="";
+  const root=document.createElement("div"); root.className="kq";
+  root.innerHTML='<div class="turn"></div><div class="chip opp"></div><div class="bwrap"><div class="board"><div class="inner"></div></div></div>'+
+    '<div class="chip mine"></div><div class="modes"><div class="pill" data-m="pawn">🚶 Piyon</div><div class="pill" data-m="wall">🧱 Duvar</div></div><div class="wctl"></div>';
+  el.appendChild(root);
+  const inner=root.querySelector(".inner");
+  const cells=[];
+  for(let i=0;i<N*N;i++){ const c=document.createElement("div"); c.className="cell"; place(c, cellBox(Math.floor(i/N), i%N));
+    c.onclick=()=>{ if(c.classList.contains("tgt")) R.act({ t:"m", i }); }; inner.appendChild(c); cells.push(c); }
+  const walls=document.createElement("div"); inner.appendChild(walls);
+  const ghost=document.createElement("div"); ghost.className="wall ghost hidden"; inner.appendChild(ghost);
+  const pawns={}; for(const r of ["host","guest"]){ const p=document.createElement("div"); p.className="pawn "+r; inner.appendChild(p); pawns[r]=p; }
+  const ixs=[]; const u=100/11;
+  for(let k=0;k<64;k++){ const r=Math.floor(k/8), c=k%8, x=document.createElement("div"); x.className="ix hidden";
+    const cx=(c*1.25+1.125)*u, cy=(r*1.25+1.125)*u, s=1.05*u;
+    x.style.left=(cx-s/2)+"%"; x.style.top=(cy-s/2)+"%"; x.style.width=s+"%"; x.style.height=s+"%";
+    x.onclick=()=>{ if(sel && sel.r===r && sel.c===c) ori=!ori; else sel={r,c}; R.render(); };
+    inner.appendChild(x); ixs.push(x); }
+  root.querySelectorAll(".modes .pill").forEach(p=>p.onclick=()=>{ mode=p.dataset.m; sel=null; R.render(); });
+  ui={ root, el, board:root.querySelector(".board"), cells, walls, ghost, pawns, ixs, turn:root.querySelector(".turn"),
+    opp:root.querySelector(".chip.opp"), mine:root.querySelector(".chip.mine"), modes:root.querySelectorAll(".modes .pill"), wctl:root.querySelector(".wctl") };
+}
+function chip(R, e, role, g){
+  const left=g.left[role];
+  let bars=""; for(let i=0;i<g.walls;i++) bars+='<i class="'+(i<left?"":"off")+'"></i>';
+  e.innerHTML='<span class="nm"><span class="dotp '+role+'"></span><span></span><span class="sc"></span></span><span class="wl">'+bars+'<b>'+left+'</b></span>';
+  e.querySelector(".nm span:nth-child(2)").textContent = role===R.role ? "Sen" : R.oppName;
+  e.querySelector(".sc").textContent = "· "+g.score[role]+" galibiyet";
+}
+
+Room.mount({
+  id: "koridor",
+  title: "Koridor",
+  icon: "🧱",
+  tagline: "Duvarlarla rakibinin yolunu uzat, karşı kenara ilk sen var.",
+  rules: [
+    "Sırası gelen ya piyonunu bir kare yürütür ya da tahtaya iki kare boyunda bir duvar koyar.",
+    "Piyonunu karşı kenara ilk ulaştıran kazanır. Tahta herkese göre çevrilidir, hep yukarı gidersin.",
+    "Duvarlar çakışamaz, birbirini kesemez ve kimsenin yolunu tamamen kapatamaz.",
+    "Rakip tam önündeyse üstünden atlarsın; arkası duvar ya da kenarsa yanına çapraz geçersin.",
+    "Duvar koymak için kesişme noktasına dokun, yatay/dikey seç ve onayla."
+  ],
+  setup: [{ key:"walls", label:"Duvar sayısı", choices:[[10,"10 duvar"],[6,"6 duvar"]], def:10 }],
+  init(R){
+    const w = R.settings.walls===6 ? 6 : 10;
+    return { p:{ host:8*N+4, guest:4 }, w:[], walls:w, left:{ host:w, guest:w }, turn:R.starter, mv:0, last:null, win:null,
+      score: R.state && R.state.score || { host:0, guest:0 } };
+  },
+  turnOf(g){ return g && !g.win ? g.turn : null; },
+  onRound(){ mode="pawn"; sel=null; ori=false; animMv=-1; },
+  bot(R){
+    const g=R.state; if(!g || g.win || g.turn!==R.role) return null;
+    return botMove(g, R.role, R.botLevel);
+  },
+  onAction(R, by, a){
+    const g=JSON.parse(JSON.stringify(R.state));
+    if(g.win || g.turn!==by || !a) return;
+    const op=oth(by);
+    if(a.t==="m"){
+      const i=a.i; if(!Number.isInteger(i)) return;
+      const S=sets(g.w);
+      if(!pawnMoves(S, g.p[by], g.p[op]).includes(i)) return;
+      g.last={ t:"m", by, from:g.p[by], to:i }; g.p[by]=i;
+    } else if(a.t==="w"){
+      const r=a.r, c=a.c, v=!!a.v;
+      if(!Number.isInteger(r)||!Number.isInteger(c)||g.left[by]<=0) return;
+      if(wallProblem(g, r, c, v)) return;
+      const k=wEnc(r,c,v,by); g.w.push(k); g.left[by]--; g.last={ t:"w", by, k };
+    } else return;
+    g.mv++;
+    if(Math.floor(g.p[by]/N)===GOAL[by]){
+      g.win=by; g.score[by]++; R.setState(g);
+      R.end({ winner:by, text:"Skor: "+R.nameOf("host")+" "+g.score.host+" – "+g.score.guest+" "+R.nameOf("guest") });
+      return;
+    }
+    g.turn=op; R.setState(g);
+  },
+  render(R, el){
+    const g=R.state; if(!g) return;
+    if(!ui || ui.el!==el || !el.contains(ui.root)) build(R, el);
+    const me=R.role, op=R.other, mine=g.turn===me && !g.win && !R.ended;
+    if(uiTurn!==(mine?g.mv:-1)){ uiTurn=mine?g.mv:-1; sel=null; if(!mine) mode="pawn"; }
+    if(g.left[me]<=0 && mode==="wall"){ mode="pawn"; sel=null; }
+    // header
+    ui.turn.className="turn "+(mine?"me":"them");
+    ui.turn.textContent = g.win ? (g.win===me ? "Kazandın! 🎉" : R.oppName+" kazandı") : mine ? (g.last && g.last.by===op ? "Sıra sende — "+(g.last.t==="w"?"duvar geldi!":"rakip oynadı") : "Sıra sende") : "Sıra "+R.loc(R.oppName);
+    chip(R, ui.opp, op, g); chip(R, ui.mine, me, g);
+    ui.board.classList.toggle("flip", me==="guest");
+    // cells
+    const S=sets(g.w);
+    const tg = mine && mode==="pawn" ? pawnMoves(S, g.p[me], g.p[op]) : [];
+    ui.cells.forEach((c,i)=>{ const r=Math.floor(i/N);
+      c.className="cell"+(r===0?" g0":r===8?" g8":"")+(tg.includes(i)?" tgt":"")+(g.last && g.last.t==="m" && g.last.from===i?" prev":""); });
+    // pawns
+    for(const r of ["host","guest"]){ const p=ui.pawns[r], i=g.p[r], b=cellBox(Math.floor(i/N), i%N), pad=b.w*.14;
+      place(p, { left:b.left+pad, top:b.top+pad, w:b.w-2*pad }); p.classList.toggle("me", r===me && mine); }
+    // walls
+    const fresh = animMv!==g.mv; animMv=g.mv;
+    ui.walls.innerHTML="";
+    for(const k of g.w){ const w=wDec(k), d=document.createElement("div");
+      d.className="wall "+w.own+(fresh && g.last && g.last.t==="w" && g.last.k===k ? " new":"");
+      place(d, wallBox(w.r,w.c,w.v)); ui.walls.appendChild(d); }
+    // modes
+    const canWall = mine && g.left[me]>0;
+    ui.modes.forEach(p=>{ const m=p.dataset.m; p.classList.toggle("on", mode===m);
+      p.classList.toggle("dis", !mine || (m==="wall" && !canWall));
+      if(m==="wall") p.textContent="🧱 Duvar ("+g.left[me]+")"; });
+    // intersections + ghost
+    const wm = mine && mode==="wall" && canWall;
+    ui.ixs.forEach((x,k)=>{ x.classList.toggle("hidden", !wm); x.classList.toggle("sel", !!(sel && sel.r*8+sel.c===k)); });
+    let prob=null;
+    if(wm && sel){ prob=wallProblem(g, sel.r, sel.c, ori); ui.ghost.className="wall ghost "+(prob?"bad":"ok"); place(ui.ghost, wallBox(sel.r, sel.c, ori)); }
+    else ui.ghost.className="wall ghost hidden";
+    // wall controls
+    const w=ui.wctl; w.innerHTML="";
+    if(!mine){ const h=document.createElement("div"); h.className="hint";
+      h.textContent = g.win ? "" : R.oppName+" düşünüyor… Sen yukarı, "+R.oppName+" aşağı gidiyor."; w.appendChild(h); }
+    else if(mode==="pawn"){ const h=document.createElement("div"); h.className="hint"; h.textContent="Parlayan karelerden birine dokunarak ilerle."; w.appendChild(h); }
+    else if(!sel){ const h=document.createElement("div"); h.className="hint"; h.textContent="Çizgilerin kesiştiği turuncu noktalardan birine dokun."; w.appendChild(h); }
+    else {
+      const row=document.createElement("div"); row.className="row";
+      const bH=document.createElement("button"); bH.className="btn sec"+(!ori?" on":""); bH.textContent="━ Yatay"; bH.onclick=()=>{ ori=false; R.render(); };
+      const bV=document.createElement("button"); bV.className="btn sec"+(ori?" on":""); bV.textContent="┃ Dikey"; bV.onclick=()=>{ ori=true; R.render(); };
+      const ok=document.createElement("button"); ok.className="btn"; ok.textContent="✓ Koy"; ok.disabled=!!prob;
+      ok.onclick=()=>{ const s=sel; sel=null; R.act({ t:"w", r:s.r, c:s.c, v:ori }); };
+      row.append(bH,bV,ok); w.appendChild(row);
+      if(prob){ const y=document.createElement("div"); y.className="why"; y.textContent=prob; w.appendChild(y); }
+    }
+  }
+});
+})();
+</script>
+</body>
+</html>
