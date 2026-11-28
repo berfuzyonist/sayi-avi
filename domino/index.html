@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Domino</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+#game{user-select:none;-webkit-user-select:none}
+.dm-score{display:flex;gap:8px;margin-bottom:10px}
+.dm-chip{flex:1;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:7px 10px;display:flex;align-items:center;gap:8px;min-width:0}
+.dm-chip.host{box-shadow:inset 3px 0 0 var(--p1)} .dm-chip.guest{box-shadow:inset 3px 0 0 var(--p2)}
+.dm-chip .nm{font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-chip .sm{font-size:11px;color:var(--mute);white-space:nowrap}
+.dm-chip .pt{font-weight:900;font-size:20px;font-variant-numeric:tabular-nums;margin-left:auto}
+.dm-felt{position:relative;border-radius:22px;padding:10px 8px;background:radial-gradient(120% 90% at 50% 40%,#2a4f7a 0%,#1d3a5e 55%,#142a45 100%);
+  border:1px solid #4a7ab066;box-shadow:inset 0 0 40px #0008,0 12px 30px #0006;min-height:300px;display:flex;flex-direction:column}
+.dm-opp{display:flex;justify-content:center;gap:3px;min-height:34px;align-items:center;flex-wrap:wrap}
+.dm-back{width:16px;height:30px;border-radius:4px;background:linear-gradient(135deg,#5fb8ff,#3d7fd0);border:1.5px solid #fff;box-shadow:0 2px 4px #0006}
+.dm-back.host{background:linear-gradient(135deg,#ff6f91,#d94f75)}
+.dm-board{flex:1;display:flex;align-items:center;justify-content:center;padding:8px 0;min-height:220px}
+.dm-board svg{width:100%;height:auto;overflow:visible;display:block}
+.dm-empty{color:#cfe3ffaa;font-size:14px;text-align:center}
+.dm-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#cfe3ff;font-weight:700}
+.dm-bone{display:flex;align-items:center;gap:6px}
+.dm-hand{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:12px;min-height:72px}
+.dm-hand svg{width:34px;height:68px;transition:transform .15s,opacity .2s,filter .2s;cursor:pointer;filter:drop-shadow(0 4px 6px #0007)}
+.dm-hand svg.no{opacity:.45}
+.dm-hand.on svg.ok{filter:drop-shadow(0 0 6px #ffd166) drop-shadow(0 4px 6px #0007)}
+.dm-hand svg.sel{transform:translateY(-12px)}
+.dm-hand svg.new{animation:slidein .45s cubic-bezier(.2,.8,.3,1.2) backwards}
+@keyframes slidein{0%{transform:translateY(-140px) scale(.5);opacity:0}100%{transform:none;opacity:1}}
+.dm-acts{display:flex;gap:8px;margin-top:10px}
+.dm-acts .btn{margin:0}
+.dm-info{text-align:center;color:var(--mute);font-size:13px;margin-top:10px;min-height:18px}
+.newt{animation:tpop .45s cubic-bezier(.2,.8,.3,1.3);transform-box:fill-box;transform-origin:center}
+@keyframes tpop{0%{transform:scale(.2);opacity:0}100%{transform:scale(1);opacity:1}}
+.ghost{animation:gpulse 1s infinite;cursor:pointer}
+@keyframes gpulse{50%{opacity:.45}}
+.dm-sum{position:absolute;inset:0;z-index:6;background:#0f2038f0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;border-radius:22px;animation:pop .3s}
+.dm-sum h2{margin:0 0 6px;font-size:19px;text-align:center}
+.dm-sum .ln{font-size:14px;color:#cfe3ff;text-align:center;margin-bottom:8px}
+.dm-sum .hr{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap;justify-content:center}
+.dm-sum .hr b{font-size:13px;min-width:70px;text-align:right}
+.dm-sum .hr svg{width:20px;height:40px}
+.dm-sum .btn{margin-top:12px}
+.dm-sum .wait{color:#cfe3ff;font-size:13px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+/*
+ * Gizli bilgi: Pazar (boneyard) ve iki el yalnızca HOST telefonunda, R.store "priv" içinde durur (host güvenilir, sayi'deki gibi).
+ * R.state'te sadece açık bilgiler var: masadaki dizi, taş sayıları, pazardaki taş sayısı.
+ * Misafirin taşları ona R.send({t:"hand"}) ile özel gider; g.hv.guest sürümü eskiyse misafir {t:"need"} ile yeniden ister.
+ * Elin sonunda iki el de özetle (g.sum) açılır.
+ */
+const clone=o=>JSON.parse(JSON.stringify(o));
+const oth=r=>r==="host"?"guest":"host";
+const pips=t=>(+t[0])+(+t[1]);
+const isD=t=>t[0]===t[1];
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function set(){ const s=[]; for(let a=0;a<=6;a++) for(let b=a;b<=6;b++) s.push(""+a+b); return shuffle(s); }
+const ends=g=>g.line.length ? [g.line[0][0], g.line[g.line.length-1][1]] : null;
+/* where can tile t go? returns list of sides "L"/"R" ("R" also for the very first tile) */
+function sides(g, t){
+  const e=ends(g); if(!e) return ["R"];
+  const out=[];
+  if(t.includes(e[0])) out.push("L");
+  if(t.includes(e[1])) out.push("R");
+  return out;
+}
+const canPlay=(g,hand)=>hand.some(t=>sides(g,t).length);
+
+function priv(R){ return R.store.get("priv",null); }
+function sendHand(R){ const g=R.state,p=priv(R); if(!g||!p) return; R.send({t:"hand", r:R.round, hv:g.hv.guest, c:p.hands.guest.slice()}); }
+function handFresh(R){ if(R.isHost) return true; const h=R.store.get("hand",null), g=R.state; return !!(h&&g&&h.hv===g.hv.guest); }
+function myHand(R){
+  const g=R.state; if(!g) return [];
+  if(R.isHost){ const p=priv(R); return p?p.hands.host.slice():[]; }
+  const h=R.store.get("hand",null); if(!h) return [];
+  const on=new Set(g.line.map(t=>t[0]<=t[1]?t:t[1]+t[0]));
+  return h.c.filter(t=>!on.has(t));
+}
+let lastNeed=0;
+function needHand(R){ const n=Date.now(); if(n-lastNeed<900) return; lastNeed=n; R.send({t:"need", r:R.round}); }
+
+function deal(g, lead){
+  const s=set();
+  const p={ bone:s.slice(14), hands:{host:s.slice(0,7), guest:s.slice(7,14)} };
+  Object.assign(g,{ phase:"play", line:[], start:0, boneN:14, hc:{host:7,guest:7}, hv:{host:(g.hv?g.hv.host:0)+1, guest:(g.hv?g.hv.guest:0)+1},
+    turn:lead, lead, passes:0, last:{n:(g.last?g.last.n:0)+1}, sum:null, ready:{host:false,guest:false}, handNo:(g.handNo||0)+1, lacks:{host:"",guest:""} });
+  return p;
+}
+
+const game={
+  id:"domino", title:"Domino", icon:"🁫", tagline:"Taşları eşleştir, elini ilk sen bitir!",
+  rules:[
+    "28 taşlık düz domino (6-6). Herkese 7 taş verilir, kalan 14 taş pazarda kapalı durur.",
+    "Sıran gelince dizinin iki ucundan birine, o uçtaki sayıyla eşleşen bir taş koyarsın. İlk hamlede istediğin taşı koyabilirsin.",
+    "Koyacak taşın yoksa pazardan taş çekersin (Çek); pazar bittiyse pas geçersin.",
+    "Elini ilk bitiren, rakibinin elinde kalan taşların toplam sayısını kazanır. Oyun kilitlenirse eli hafif olan kazanır ve rakibin sayısını alır.",
+    "100 modunda eller 100'e ulaşan çıkana kadar sürer."
+  ],
+  setup:[{ key:"target", label:"Oyun", choices:[[100,"100'e kadar"],[0,"Tek el"]], def:100 }],
+  init(R){
+    const prev=R.state;
+    const g={ target:R.settings.target||0, tot:{host:0,guest:0}, wins:prev&&prev.wins||{host:0,guest:0}, hv:prev&&prev.hv?prev.hv:{host:0,guest:0}, last:{n:0} };
+    R.store.set("priv", deal(g, R.starter));
+    return g;
+  },
+  onRound(R){ sel=null; animN=-1; prevHand=null; if(R.isHost) setTimeout(()=>sendHand(R),60); },
+  turnOf(g){ return g && g.phase==="play" ? g.turn : null; },
+  onMessage(R, from, d){
+    if(!d) return;
+    if(R.isHost && d.t==="need"){ sendHand(R); return; }
+    if(!R.isHost && d.t==="hand"){
+      if(d.r!==R.round || !Array.isArray(d.c)) return;
+      const cur=R.store.get("hand",null); if(cur && cur.hv>d.hv) return;
+      R.store.set("hand",{hv:d.hv,c:d.c}); R.render();
+    }
+  },
+  onAction(R, by, a){
+    if(!a||!R.state) return;
+    const g=clone(R.state), p=priv(R); if(!p) return;
+    if(a.next){
+      if(g.phase!=="sum") return;
+      g.ready[by]=true;
+      if(g.ready.host&&g.ready.guest){ R.store.set("priv", deal(g, oth(g.lead))); R.setState(g); sendHand(R); }
+      else R.setState(g);
+      return;
+    }
+    if(g.phase!=="play"||g.turn!==by) return;
+    const hand=p.hands[by];
+    let endHand=null;
+    if(a.d){
+      if(canPlay(g,hand)||!p.bone.length) return;
+      const e=ends(g); if(e) for(const v of e) if(!g.lacks[by].includes(v)) g.lacks[by]+=v;
+      hand.push(p.bone.pop()); g.boneN=p.bone.length; g.hc[by]=hand.length; g.hv[by]++;
+      g.last={n:g.last.n+1, by, draw:1};
+    } else if(a.p){
+      if(canPlay(g,hand)||p.bone.length) return;
+      const e=ends(g); if(e) for(const v of e) if(!g.lacks[by].includes(v)) g.lacks[by]+=v;
+      g.passes++; g.turn=oth(by); g.last={n:g.last.n+1, by, pass:1};
+      if(g.passes>=2) endHand="blocked";
+    } else {
+      const t=a.t; if(typeof t!=="string") return;
+      const i=hand.indexOf(t); if(i<0) return;
+      const ss=sides(g,t); const s=ss.includes(a.s)?a.s:ss.length===1?ss[0]:null; if(!s) return;
+      hand.splice(i,1);
+      if(!g.line.length){ g.line=[t]; g.start=0; }
+      else if(s==="R"){ const R_=g.line[g.line.length-1][1]; g.line.push(t[0]===R_?t:t[1]+t[0]); }
+      else { const L=g.line[0][0]; g.line.unshift(t[1]===L?t:t[1]+t[0]); g.start++; }
+      g.hc[by]=hand.length; g.hv[by]++; g.passes=0; g.turn=oth(by);
+      g.last={n:g.last.n+1, by, t, s};
+      if(!hand.length) endHand="domino";
+    }
+    if(endHand){
+      const pp={host:p.hands.host.reduce((s,t)=>s+pips(t),0), guest:p.hands.guest.reduce((s,t)=>s+pips(t),0)};
+      let w=null;
+      if(endHand==="domino") w=by; else w = pp.host<pp.guest?"host":pp.guest<pp.host?"guest":null;
+      const pts = w ? pp[oth(w)] : 0;
+      if(w) g.tot[w]+=pts;
+      g.sum={ w, how:endHand, pp, pts, hands:{host:p.hands.host.slice(), guest:p.hands.guest.slice()} };
+      g.phase="sum"; g.turn=null;
+      const T=g.target, H=g.tot.host, G=g.tot.guest;
+      if(!T || ((H>=T||G>=T) && H!==G)){
+        const mw = T ? (H>G?"host":"guest") : w;
+        if(mw) g.wins[mw]++;
+        g.phase="over"; R.store.set("priv",p); R.setState(g);
+        R.end({ winner:mw, text:(T ? "100 oyunu: "+R.nameOf("host")+" "+H+" – "+G+" "+R.nameOf("guest") : w ? R.nameOf(w)+" "+pts+" sayı aldı" : "Kilitlendi, taşlar eşit")+" · Galibiyet "+g.wins.host+"–"+g.wins.guest });
+        return;
+      }
+    }
+    R.store.set("priv",p); R.setState(g);
+    if(by==="guest") sendHand(R);
+  },
+  bot(R){
+    const g=R.state; if(!g) return null;
+    if(g.phase==="sum") return g.ready.guest?null:{next:1};
+    if(g.phase!=="play"||g.turn!=="guest") return null;
+    if(!handFresh(R)){ needHand(R); return null; }
+    const hand=myHand(R);
+    const opts=[]; for(const t of hand) for(const s of sides(g,t)) opts.push({t,s});
+    if(!opts.length) return g.boneN ? {d:1} : {p:1};
+    const lvl=R.botLevel;
+    if(lvl==="kolay") return opts[Math.floor(Math.random()*opts.length)];
+    let best=null, bs=-1e9;
+    for(const o of opts){
+      let sc=pips(o.t)+(isD(o.t)?1.5:0)+Math.random()*(lvl==="orta"?2:0.3);
+      if(lvl==="zor"){
+        const e=ends(g)||[o.t[0],o.t[1]];
+        let ne;
+        if(!g.line.length) ne=[o.t[0],o.t[1]];
+        else if(o.s==="L"){ const out=o.t[0]===e[0]?o.t[1]:o.t[0]; ne=[out,e[1]]; } else { const out=o.t[0]===e[1]?o.t[1]:o.t[0]; ne=[e[0],out]; }
+        const rest=hand.filter(x=>x!==o.t);
+        const lineAfter=g.line.concat([o.t]);
+        for(const v of new Set(ne)){
+          const used=lineAfter.filter(x=>x.includes(v)).length + rest.filter(x=>x.includes(v)).length;
+          const unk=7-used;                       // tiles with v I cannot see
+          if(unk<=0) sc+=5; else if(g.lacks.host.includes(v)) sc+=4; else sc-=unk*0.4;
+          sc+=rest.filter(x=>x.includes(v)).length*0.9;   // keep my own follow-ups
+        }
+      }
+      if(sc>bs){ bs=sc; best=o; }
+    }
+    return best;
+  },
+  render(R, el){ draw(R, el); }
+};
+
+/* ---------- SVG tiles ---------- */
+const PIP={0:[],1:[[.5,.5]],2:[[.25,.25],[.75,.75]],3:[[.25,.25],[.5,.5],[.75,.75]],4:[[.25,.25],[.75,.25],[.25,.75],[.75,.75]],
+  5:[[.25,.25],[.75,.25],[.5,.5],[.25,.75],[.75,.75]]};
+function pipsAt(n, vert){ if(n<6) return PIP[n]; return vert ? [[.27,.22],[.27,.5],[.27,.78],[.73,.22],[.73,.5],[.73,.78]] : [[.22,.27],[.5,.27],[.78,.27],[.22,.73],[.5,.73],[.78,.73]]; }
+/* tile at (x,y) size w×h (units); a = top/left half, b = bottom/right half */
+function tileG(x,y,w,h,a,b,cls){
+  const vert=h>w;
+  let s=`<g class="${cls||""}"><rect x="${x+.03}" y="${y+.03}" width="${w-.06}" height="${h-.06}" rx=".14" fill="url(#ivory)" stroke="#00000055" stroke-width=".03"/>`;
+  s+= vert ? `<line x1="${x+.16}" y1="${y+1}" x2="${x+w-.16}" y2="${y+1}" stroke="#00000066" stroke-width=".045"/>`
+           : `<line x1="${x+1}" y1="${y+.16}" x2="${x+1}" y2="${y+h-.16}" stroke="#00000066" stroke-width=".045"/>`;
+  const halves = vert ? [[a,x,y],[b,x,y+1]] : [[a,x,y],[b,x+1,y]];
+  for(const [n,hx,hy] of halves) for(const [px,py] of pipsAt(+n, vert)) s+=`<circle cx="${hx+px}" cy="${hy+py}" r=".095" fill="${n==6||n==3?"#1e3a8a":"#1d1a2b"}"/>`;
+  if(isD(a+""+b) && vert) s+=`<circle cx="${x+.5}" cy="${y+1}" r=".05" fill="#c9a227"/>`;
+  return s+"</g>";
+}
+const DEFS=`<defs><linearGradient id="ivory" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffdf6"/><stop offset="1" stop-color="#e9e1cf"/></linearGradient></defs>`;
+function handSVG(t){ return `<svg viewBox="0 0 1 2" data-t="${t}">${DEFS}${tileG(0,0,1,2,t[0],t[1])}</svg>`; }
+
+/* snake layout: start tile in the middle, right arm runs right then snakes down, left arm runs left then snakes up */
+const HW=6.5;
+function layout(line, start){
+  const out=[]; if(!line.length) return {tiles:out, open:{}};
+  const t=line[start];
+  if(isD(t)) out.push({x:-.5,y:-1,w:1,h:2,a:t[0],b:t[1],i:start}); else out.push({x:-1,y:-.5,w:2,h:1,a:t[0],b:t[1],i:start});
+  const half=isD(t)?.5:1;
+  function arm(seq, dx, vy){
+    let x=dx*half, y=0, after=false;
+    for(const [p,q,i] of seq){
+      const dbl=p===q, L=dbl&&!after?1:2, far=x+dx*L;
+      if(Math.abs(far)>HW-1){
+        const left=dx>0?x:x-1, top=vy>0?y-.5:y-1.5;
+        out.push({x:left,y:top,w:1,h:2,a:vy>0?p:q,b:vy>0?q:p,i});
+        x=x+dx; dx=-dx; y+=2*vy; after=true; continue;
+      }
+      if(L===1) out.push({x:Math.min(x,far),y:y-1,w:1,h:2,a:p,b:q,i});
+      else out.push({x:Math.min(x,far),y:y-.5,w:2,h:1,a:dx>0?p:q,b:dx>0?q:p,i});
+      x=far; after=false;
+    }
+    return {x:x+dx*.5, y};
+  }
+  const right=[], left=[];
+  for(let i=start+1;i<line.length;i++) right.push([line[i][0],line[i][1],i]);
+  for(let i=start-1;i>=0;i--) left.push([line[i][1],line[i][0],i]);
+  const oR=arm(right,1,1), oL=arm(left,-1,-1);
+  return {tiles:out, open:{R:oR, L:oL}};
+}
+
+let dom=null, sel=null, animN=-1, prevHand=null;
+function build(el){
+  el.innerHTML=`<div class="turn them" id="dmTurn"></div>
+  <div class="dm-score"><div class="dm-chip" id="dmMe"></div><div class="dm-chip" id="dmOp"></div></div>
+  <div class="dm-felt" id="dmFelt">
+    <div class="dm-bar"><span id="dmOpN"></span><span class="dm-bone" id="dmBone"></span></div>
+    <div class="dm-opp" id="dmOpp"></div>
+    <div class="dm-board" id="dmBoard"></div>
+  </div>
+  <div class="dm-hand" id="dmHand"></div>
+  <div class="dm-acts" id="dmActs"></div>
+  <div class="dm-info" id="dmInfo"></div>`;
+  const $=id=>el.querySelector("#"+id);
+  dom={felt:$("dmFelt"),turn:$("dmTurn"),me:$("dmMe"),op:$("dmOp"),opN:$("dmOpN"),bone:$("dmBone"),opp:$("dmOpp"),board:$("dmBoard"),hand:$("dmHand"),acts:$("dmActs"),info:$("dmInfo"),key:""};
+}
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function chip(R,node,role,g){
+  node.className="dm-chip "+role;
+  node.innerHTML=`<div style="min-width:0"><div class="nm">${esc(role===R.role?"Sen":R.nameOf(role))}</div><div class="sm">${g.hc[role]} taş</div></div><div class="pt">${g.tot[role]}</div>`;
+}
+function draw(R, el){
+  const g=R.state; if(!g) return;
+  if(!dom||!el.contains(dom.felt)) build(el);
+  if(!R.isHost && g.phase==="play" && !handFresh(R)) needHand(R);
+  const me=R.role, op=R.other, mine=g.phase==="play"&&g.turn===me;
+  const hand=myHand(R);
+  const playable=mine?hand.filter(t=>sides(g,t).length):[];
+  if(sel && (!mine || !hand.includes(sel))) sel=null;
+  dom.turn.className="turn "+(mine?"me":"them");
+  dom.turn.textContent= g.phase==="sum"?g.handNo+". el bitti" : g.phase==="over"?"Oyun bitti" : mine ? (playable.length?"Sıra sende – taş koy":g.boneN?"Sıra sende – pazardan çek":"Sıra sende – pas geç") : "Sıra "+R.loc(R.oppName);
+  chip(R,dom.me,me,g); chip(R,dom.op,op,g);
+  dom.opN.textContent=R.oppName+": "+g.hc[op]+" taş";
+  dom.bone.innerHTML=`<span class="dm-back" style="width:12px;height:22px;display:inline-block;background:#ffffff22;border-color:#ffffff66"></span> Pazar: ${g.boneN}`;
+  dom.opp.innerHTML=Array.from({length:g.hc[op]},()=>`<span class="dm-back ${op}"></span>`).join("");
+  // board
+  const key=g.line.join(",")+"|"+(sel||"")+"|"+R.round;
+  if(dom.key!==key){
+    dom.key=key;
+    if(!g.line.length){ dom.board.innerHTML=`<div class="dm-empty">${g.turn===me&&g.phase==="play"?"İlk taşı sen koy – istediğin taşı seç":"Masa boş"}</div>`; }
+    else {
+      const L=layout(g.line,g.start);
+      let minY=-1,maxY=1; for(const t of L.tiles){ minY=Math.min(minY,t.y); maxY=Math.max(maxY,t.y+t.h); }
+      const newIdx = g.last.t && animN!==g.last.n ? (g.last.s==="L"?0:g.line.length-1) : -1;
+      animN=g.last.n;
+      let s="";
+      for(const t of L.tiles) s+=tileG(t.x,t.y,t.w,t.h,t.a,t.b,t.i===newIdx?"newt":"");
+      if(sel){
+        const e=ends(g);
+        for(const sd of sides(g,sel)){ const o=L.open[sd]; minY=Math.min(minY,o.y-.6); maxY=Math.max(maxY,o.y+.6);
+          s+=`<g class="ghost" data-s="${sd}"><circle cx="${o.x}" cy="${o.y}" r=".55" fill="#ffd166" stroke="#fff" stroke-width=".06"/><text x="${o.x}" y="${o.y+.2}" text-anchor="middle" font-size=".6" font-weight="900" fill="#1a0f1f">${sd==="L"?e[0]:e[1]}</text></g>`; }
+      }
+      const pad=.5;
+      dom.board.innerHTML=`<svg viewBox="${-HW-.4} ${minY-pad} ${2*HW+.8} ${maxY-minY+2*pad}">${DEFS}${s}</svg>`;
+      dom.board.querySelectorAll(".ghost").forEach(n=>n.onclick=()=>play(R,sel,n.dataset.s));
+    }
+  }
+  // hand
+  const hk=hand.join(",")+"|"+mine+"|"+(sel||"")+"|"+playable.join(",");
+  if(dom.hk!==hk){
+    dom.hk=hk;
+    const prev=prevHand; prevHand=hand.slice();
+    dom.hand.innerHTML=hand.map(t=>handSVG(t)).join("");
+    dom.hand.classList.toggle("on",mine);
+    dom.hand.querySelectorAll("svg").forEach((n,i)=>{
+      const t=n.dataset.t;
+      if(mine) n.classList.add(playable.includes(t)?"ok":"no");
+      if(t===sel) n.classList.add("sel");
+      if(prev && prev.length && !prev.includes(t)) n.classList.add("new");
+      if(!prev || !prev.length){ n.classList.add("new"); n.style.animationDelay=(i*60)+"ms"; }
+      n.onclick=()=>tapTile(R,t);
+    });
+  }
+  // actions
+  let acts="";
+  if(mine && !playable.length) acts = g.boneN ? `<button class="btn" data-a="d">Çek (${g.boneN})</button>` : `<button class="btn" data-a="p">Pas</button>`;
+  else if(mine && sel){ const e=ends(g); acts=sides(g,sel).map(sd=>`<button class="btn sec dm-side" data-s="${sd}">${sd==="L"?"◀ ":""}${sd==="L"?e[0]:e[1]} ucuna${sd==="R"?" ▶":""}</button>`).join(""); }
+  if(dom.acts.dataset.k!==acts){ dom.acts.dataset.k=acts; dom.acts.innerHTML=acts;
+    dom.acts.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{ b.disabled=true; R.act(b.dataset.a==="d"?{d:1}:{p:1}); });
+    dom.acts.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>play(R,sel,b.dataset.s)); }
+  // info
+  const Lm=g.last; let info="";
+  if(g.phase==="play"){
+    const who=Lm.by===me?"Sen":Lm.by?R.nameOf(Lm.by):"";
+    if(Lm.t) info=who+" "+Lm.t[0]+"|"+Lm.t[1]+" koydu";
+    else if(Lm.draw) info=who+" pazardan taş çekti";
+    else if(Lm.pass) info=who+" pas geçti";
+    else info=(g.handNo>1?g.handNo+". el · ":"")+(g.turn===me?"İlk taşı sen koyuyorsun.":R.nameOf(g.turn)+" başlıyor.");
+    if(mine && sel && sides(g,sel).length>1) info="Taşı hangi uca koyacaksın? Sarı noktaya dokun.";
+  }
+  if(g.target) info+=(info?" · ":"")+"Hedef "+g.target;
+  dom.info.textContent=info;
+  // summary
+  const old=dom.felt.querySelector(".dm-sum");
+  if((g.phase==="sum"||g.phase==="over")&&g.sum){ const k=JSON.stringify(g.ready)+g.phase+g.handNo; if(!old||old.dataset.k!==k){ if(old) old.remove(); drawSum(R,g,k); } }
+  else if(old) old.remove();
+}
+function tapTile(R,t){
+  const g=R.state; if(!g||g.phase!=="play") return;
+  if(g.turn!==R.role){ R.toast("Sıra "+R.loc(R.oppName)); return; }
+  const ss=sides(g,t);
+  if(!ss.length){ R.toast("Bu taş uçlara uymuyor"); return; }
+  const e=ends(g);
+  if(ss.length===1 || (e && e[0]===e[1])){ play(R,t,ss[ss.length-1]); return; }
+  sel = sel===t ? null : t; R.render();
+}
+function play(R,t,s){ if(!t) return; sel=null; R.buzz(15); R.act({t,s}); }
+function drawSum(R,g,k){
+  const s=g.sum, me=R.role, op=R.other;
+  const box=document.createElement("div"); box.className="dm-sum"; box.dataset.k=k;
+  const nm=r=>r===me?"Sen":R.nameOf(r);
+  const head = s.w ? (s.w===me?"Eli sen aldın! +"+s.pts:esc(R.nameOf(s.w))+" eli aldı +"+s.pts) : "El berabere";
+  const how = s.how==="domino" ? (s.w===me?"Elini bitirdin.":esc(R.nameOf(s.w))+" elini bitirdi.") : "Oyun kilitlendi, taş sayıları karşılaştırıldı.";
+  const hr=r=>`<div class="hr"><b class="who ${r}">${esc(nm(r))} · ${s.pp[r]}</b>${s.hands[r].length?s.hands[r].map(t=>`<svg viewBox="0 0 1 2">${DEFS}${tileG(0,0,1,2,t[0],t[1])}</svg>`).join(""):"<span style='color:#cfe3ff;font-size:13px'>taş kalmadı</span>"}</div>`;
+  box.innerHTML=`<h2>${head}</h2><div class="ln">${how}${g.target?" Toplam: "+g.tot[me]+" – "+g.tot[op]:""}</div>${hr(me)}${hr(op)}`;
+  if(g.phase==="sum"){
+    if(g.ready[me]){ const w=document.createElement("div"); w.className="wait"; w.textContent=R.oppName+" bekleniyor…"; box.appendChild(w); }
+    else { const b=document.createElement("button"); b.className="btn"; b.textContent="Sonraki el"; b.onclick=()=>{ b.disabled=true; R.act({next:1}); }; box.appendChild(b);
+      if(g.ready[op]){ const w=document.createElement("div"); w.className="wait"; w.textContent=R.oppName+" hazır"; box.appendChild(w); } }
+  }
+  dom.felt.appendChild(box);
+}
+Room.mount(game);
+})();
+</script>
+</body>
+</html>

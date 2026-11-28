@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Pişti</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+#game{user-select:none;-webkit-user-select:none}
+.pz-score{display:flex;gap:8px;margin-bottom:10px}
+.pz-chip{flex:1;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:7px 10px;display:flex;align-items:center;gap:8px;min-width:0}
+.pz-chip.host{box-shadow:inset 3px 0 0 var(--p1)} .pz-chip.guest{box-shadow:inset 3px 0 0 var(--p2)}
+.pz-chip .nm{font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.pz-chip .pt{font-weight:900;font-size:20px;font-variant-numeric:tabular-nums}
+.pz-chip .sm{font-size:11px;color:var(--mute);white-space:nowrap}
+.pz-felt{position:relative;border-radius:22px;padding:10px 10px 12px;background:radial-gradient(120% 90% at 50% 40%,#1f6b52 0%,#145040 55%,#0d3a2f 100%);
+  border:1px solid #2f8a6c66;box-shadow:inset 0 0 40px #0008,0 12px 30px #0006;overflow:hidden}
+.pz-felt::after{content:"";position:absolute;inset:6px;border:1px dashed #ffffff1c;border-radius:17px;pointer-events:none}
+.pz-row{display:flex;align-items:center;justify-content:center;gap:6px;position:relative;z-index:1}
+.pz-opp{min-height:74px}
+.pz-side{position:absolute;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;font-size:11px;color:#d9fff0cc;font-weight:700;gap:3px}
+.pz-side.l{left:2px} .pz-side.r{right:2px}
+.pz-mid{height:150px;margin:6px 0}
+.pz-deck{position:absolute;left:4px;top:50%;transform:translateY(-50%)}
+.pz-deck .cnt,.pz-cap .cnt{position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);background:#000b;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;white-space:nowrap}
+.pz-pile{position:relative;width:78px;height:110px}
+.pz-pile .cd{position:absolute;left:0;top:0}
+.pz-pilen{position:absolute;left:50%;top:calc(50% + 66px);transform:translateX(-50%);font-size:12px;color:#d9fff0;font-weight:700;white-space:nowrap}
+.pz-me{min-height:118px;margin-top:4px}
+.pz-cap{position:relative}
+.pz-hand .cd{transition:transform .15s}
+.pz-hand.my .cd.can{cursor:pointer}
+.pz-hand.my .cd.can:active{transform:translateY(-10px) scale(1.03)}
+.pz-hand.my.turnon .cd.can{box-shadow:0 0 0 2px #ffd16699,0 8px 16px #0007}
+.pz-info{text-align:center;color:var(--mute);font-size:13px;margin-top:10px;min-height:18px}
+/* cards */
+.cd{width:72px;height:102px;border-radius:9px;background:linear-gradient(160deg,#fffefa,#f1ece2);color:#1d1a2b;position:relative;flex:none;
+  box-shadow:0 1px 0 #fff inset,0 6px 14px #0006;border:1px solid #0002;font-family:Georgia,"Times New Roman",serif}
+.cd.red{color:#d42a45}
+.cd .co{position:absolute;display:flex;flex-direction:column;align-items:center;line-height:.95;font-weight:800}
+.cd .co b{font-size:18px;letter-spacing:-1px} .cd .co i{font-style:normal;font-size:14px}
+.cd .co.tl{left:5px;top:4px} .cd .co.br{right:5px;bottom:4px;transform:rotate(180deg)}
+.cd .ce{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:38px}
+.cd .ce.face{flex-direction:column;font-size:30px;line-height:1}
+.cd .ce.face small{font-size:15px;margin-top:2px}
+.cd .fr{position:absolute;inset:16px 13px;border:1.5px solid currentColor;border-radius:6px;opacity:.35}
+.cd.back{background:repeating-linear-gradient(45deg,#ff6f91 0 6px,#e85a80 6px 12px);border:3px solid #fff}
+.cd.back::after{content:"🃏";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px;filter:grayscale(.2);opacity:.9}
+.cd.sm{width:44px;height:62px;border-radius:7px;border-width:2px}
+.cd.sm::after{font-size:15px}
+.cd.xs{width:34px;height:48px;border-radius:6px;border-width:2px}
+.cd.xs::after{font-size:12px}
+.cd.mini{width:44px;height:62px;border-radius:7px}
+.cd.mini .co b{font-size:13px} .cd.mini .co i{font-size:10px} .cd.mini .ce{font-size:22px} .cd.mini .ce.face{font-size:18px} .cd.mini .ce.face small{font-size:10px}
+.cd.mini .fr{inset:10px 8px}
+.cd.mini .co.br{display:none}
+.cd.deal{animation:deal .45s cubic-bezier(.2,.8,.3,1.2) backwards}
+@keyframes deal{0%{transform:translate(var(--dx,-120px),var(--dy,-80px)) rotate(-25deg) scale(.6);opacity:0}100%{transform:none;opacity:1}}
+.cd.land{animation:land .22s ease-out}
+@keyframes land{0%{transform:scale(1.15)}100%{transform:scale(1)}}
+.fly{will-change:transform}
+.flycard{position:fixed;z-index:15;pointer-events:none;transition:transform .32s cubic-bezier(.3,.7,.3,1),opacity .32s;left:0;top:0}
+.burst{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:5;font-weight:900;font-size:34px;color:#ffd166;
+  text-shadow:0 3px 0 #b3541e,0 0 22px #ffb86b;white-space:nowrap;animation:burst 1.4s ease-out forwards;pointer-events:none}
+@keyframes burst{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}20%{transform:translate(-50%,-50%) scale(1.25);opacity:1}35%{transform:translate(-50%,-50%) scale(1)}
+  80%{opacity:1}100%{transform:translate(-50%,-90%) scale(1);opacity:0}}
+.pz-sum{position:absolute;inset:0;z-index:6;background:#0b2a22ee;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:14px;border-radius:22px;animation:pop .3s}
+.pz-sum h2{margin:0 0 8px;font-size:19px}
+.pz-sum table{width:100%;border-collapse:collapse;font-size:14px}
+.pz-sum td,.pz-sum th{padding:5px 4px;text-align:center;border-bottom:1px solid #ffffff18}
+.pz-sum th{color:#bfe9da;font-weight:600;font-size:12px}
+.pz-sum td:first-child,.pz-sum th:first-child{text-align:left}
+.pz-sum tr.tot td{font-weight:900;font-size:16px;border:0}
+.pz-sum .btn{margin-top:10px}
+.pz-sum .wait{color:#bfe9da;font-size:13px;margin-top:10px}
+.pz-reveal{display:flex;gap:4px;margin-top:6px;justify-content:center;flex-wrap:wrap;font-size:12px;color:#bfe9da;align-items:center}
+@media (max-width:370px){ .cd{width:66px;height:94px} .cd .ce{font-size:34px} .pz-pile{width:70px;height:100px} }
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+/*
+ * Gizli bilgi: Desteyi ve iki eli yalnızca HOST telefonu tutar (R.store "priv", host güvenilir kabul edilir, sayi'deki gibi).
+ * R.state'te sadece açık bilgiler var: yerdeki açık kartlar, kapalı kart sayısı, el/deste sayıları, oynanmış kartlar.
+ * Misafirin eli ona R.send({t:"hand"}) ile özel gönderilir; misafir onu kendi R.store "hand"ine yazar.
+ * g.hv.guest sürüm numarasıdır: misafirdeki el eskiyse {t:"need"} ile yeniden ister.
+ */
+const SUITS = {S:"♠",H:"♥",D:"♦",C:"♣"}, RANKS = "A23456789TJQK";
+const rk = c => c[0], st = c => c[1];
+const rankLabel = r => r==="T" ? "10" : r;
+const FACE = {J:"💂", Q:"👸", K:"🤴"};
+function val(c){ if(c==="TD") return 3; if(c==="2C") return 2; if(c[0]==="A"||c[0]==="J") return 1; return 0; }
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function newDeck(){ const d=[]; for(const s of "SHDC") for(const r of RANKS) d.push(r+s); return shuffle(d); }
+const clone = o => JSON.parse(JSON.stringify(o));
+const oth = r => r==="host" ? "guest" : "host";
+
+/* ---------- host-side private data ---------- */
+function priv(R){ return R.store.get("priv", null); }
+function setPriv(R, p){ R.store.set("priv", p); }
+function sendHand(R){
+  const g=R.state, p=priv(R); if(!g || !p) return;
+  R.send({ t:"hand", r:R.round, hv:g.hv.guest, c:p.hands.guest.slice() });
+}
+function myHand(R){
+  const g=R.state; if(!g) return [];
+  if(R.isHost){ const p=priv(R); return p ? p.hands.host.slice() : []; }
+  const h=R.store.get("hand", null);
+  if(!h) return [];
+  return h.c.filter(c=>!g.seen.includes(c));      // stale copy: drop already-played cards
+}
+function handFresh(R){ if(R.isHost) return true; const h=R.store.get("hand",null), g=R.state; return !!(h && g && h.hv===g.hv.guest); }
+let lastNeed=0;
+function needHand(R){ const now=Date.now(); if(now-lastNeed<900) return; lastNeed=now; R.send({t:"need", r:R.round}); }
+
+/* start a new hand (deal). lead = who plays first */
+function dealHand(g, lead){
+  const deck=newDeck();
+  let table=deck.splice(0,4);
+  // top (face-up) card must not be a jack
+  if(table[3][0]==="J"){
+    const k=table.findIndex(c=>c[0]!=="J");
+    if(k>=0) [table[k],table[3]]=[table[3],table[k]];
+    else { const j=deck.findIndex(c=>c[0]!=="J"); [deck[j],table[3]]=[table[3],deck[j]]; }
+  }
+  const hands={host:[],guest:[]};
+  for(let i=0;i<4;i++){ hands[oth(lead)].push(deck.shift()); hands[lead].push(deck.shift()); }
+  const p={ deck, hands, down:table.slice(0,3), capt:{host:[],guest:[]}, pis:{host:0,guest:0} };
+  Object.assign(g, { phase:"play", turn:lead, lead, pile:[table[3]], down:3, deckN:deck.length, hc:{host:4,guest:4},
+    hv:{host:(g.hv?g.hv.host:0)+1, guest:(g.hv?g.hv.guest:0)+1}, seen:table[3], capN:{host:0,guest:0}, pisN:{host:0,guest:0}, pisP:{host:0,guest:0},
+    lastTaker:null, last:{n:(g.last?g.last.n:0)+1, deal:1}, sum:null, ready:{host:false,guest:false}, handNo:(g.handNo||0)+1 });
+  return p;
+}
+function scoreHand(p){
+  const res={};
+  for(const r of ["host","guest"]){ const c=p.capt[r]; res[r]={ cards:c.length, pts:c.reduce((s,x)=>s+val(x),0), pis:p.pis[r], most:0 }; }
+  if(res.host.cards>res.guest.cards) res.host.most=3; else if(res.guest.cards>res.host.cards) res.guest.most=3;
+  for(const r of ["host","guest"]) res[r].total=res[r].pts+res[r].pis+res[r].most;
+  return res;
+}
+
+const game = {
+  id:"pisti", title:"Pişti", icon:"🃏", tagline:"Kartı al, piştiyi yap!",
+  rules:[
+    "Herkese 4 kart dağıtılır; yere 4 kart konur, en üstteki açıktır. Eller bitince 4'er kart daha dağıtılır.",
+    "Yerdeki üst kartla aynı sayıyı atarsan ya da vale (J) atarsan yerdeki bütün kartları alırsın.",
+    "Yerde tek kart varken aynı kartla alırsan PİŞTİ: 10 sayı; valeyle valeyi alırsan 20 sayı. Elin son kartıyla pişti olmaz.",
+    "Her as ve vale 1, ♣2 2, ♦10 3 sayı; en çok kartı alan 3 sayı. Sonda yerde kalanlar son alana gider.",
+    "101 modunda eller 101'e ulaşan çıkana kadar sürer; tek el modunda tek el oynanır."
+  ],
+  setup:[{ key:"target", label:"Oyun", choices:[[101,"101'e kadar"],[0,"Tek el"]], def:101 }],
+  init(R){
+    const prev=R.state;
+    const g={ target:R.settings.target||0, tot:{host:0,guest:0}, wins: prev && prev.wins || {host:0,guest:0}, hv:prev && prev.hv ? prev.hv : {host:0,guest:0}, last:{n:0} };
+    const p=dealHand(g, R.starter); setPriv(R, p);
+    return g;
+  },
+  onRound(R){
+    V=null; anim=null; pendingTap=null;
+    if(R.isHost) setTimeout(()=>sendHand(R), 60);
+  },
+  turnOf(g){ return g && g.phase==="play" ? g.turn : null; },
+  onMessage(R, from, d){
+    if(!d) return;
+    if(R.isHost && d.t==="need"){ sendHand(R); return; }
+    if(!R.isHost && d.t==="hand"){
+      if(d.r!==R.round || !Array.isArray(d.c)) return;
+      const cur=R.store.get("hand",null); if(cur && cur.hv>d.hv) return;
+      R.store.set("hand", { hv:d.hv, c:d.c }); R.render();
+    }
+  },
+  onAction(R, by, a){
+    if(!a || !R.state) return;
+    const g=clone(R.state), p=priv(R); if(!p) return;
+    if(a.next){
+      if(g.phase!=="sum") return;
+      g.ready[by]=true;
+      if(g.ready.host && g.ready.guest){ const np=dealHand(g, oth(g.lead)); setPriv(R, np); R.setState(g); sendHand(R); }
+      else R.setState(g);
+      return;
+    }
+    const c=a.c;
+    if(g.phase!=="play" || g.turn!==by || typeof c!=="string") return;
+    const hi=p.hands[by].indexOf(c); if(hi<0) return;
+    p.hands[by].splice(hi,1);
+    const top=g.pile.length ? g.pile[g.pile.length-1] : null;
+    const finalCard = p.deck.length===0 && p.hands.host.length+p.hands.guest.length===0;
+    const take = !!top && (rk(c)===rk(top) || rk(c)==="J");
+    let pis=0, cnt=0;
+    if(take){
+      if(g.pile.length===1 && g.down===0 && rk(c)===rk(top) && !finalCard) pis = rk(c)==="J" ? 20 : 10;
+      const got=g.pile.concat(p.down, [c]); cnt=got.length;
+      p.capt[by].push(...got); p.down=[];
+      p.pis[by]+=pis; g.pisP[by]+=pis; if(pis) g.pisN[by]++;
+      g.capN[by]+=cnt; g.pile=[]; g.down=0; g.lastTaker=by;
+    } else g.pile.push(c);
+    g.seen+=c;
+    g.hc[by]=p.hands[by].length;
+    g.last={ n:g.last.n+1, by, c, take, pis, cnt };
+    g.turn=oth(by);
+    g.hv[by]++;
+    let ended=false;
+    if(!p.hands.host.length && !p.hands.guest.length){
+      if(p.deck.length){
+        for(let i=0;i<4;i++){ p.hands[oth(g.lead)].push(p.deck.shift()); p.hands[g.lead].push(p.deck.shift()); }
+        g.hc={host:4,guest:4}; g.hv.host++; g.hv.guest++; g.deckN=p.deck.length; g.turn=g.lead; g.last.deal=1;
+      } else {
+        // hand over: leftovers to last taker
+        if(g.lastTaker && (g.pile.length || p.down.length)){ p.capt[g.lastTaker].push(...g.pile, ...p.down); g.capN[g.lastTaker]+=g.pile.length+p.down.length; g.last.rest=g.lastTaker; }
+        const sc=scoreHand(p);
+        g.tot.host+=sc.host.total; g.tot.guest+=sc.guest.total;
+        g.sum={ host:sc.host, guest:sc.guest, rest:g.pile.length+p.down.length, downs:p.downShown||[] };
+        g.phase="sum"; g.turn=null; g.pile=[]; g.down=0;
+        ended=true;
+      }
+    }
+    setPriv(R, p);
+    if(ended){
+      const t=g.target, H=g.tot.host, G=g.tot.guest;
+      const over = !t || ((H>=t || G>=t) && H!==G);
+      if(over){
+        const w = H>G ? "host" : G>H ? "guest" : null;
+        if(w) g.wins[w]++;
+        g.phase="over";
+        R.setState(g);
+        R.end({ winner:w, text:(t ? "101 oyunu: " : "El sonucu: ")+R.nameOf("host")+" "+H+" – "+G+" "+R.nameOf("guest")+" · Galibiyet "+g.wins.host+"–"+g.wins.guest });
+        return;
+      }
+    }
+    R.setState(g);
+    if(by==="guest" || g.last.deal) sendHand(R);
+  },
+  bot(R){
+    const g=R.state; if(!g) return null;
+    if(g.phase==="sum") return g.ready.guest ? null : { next:1 };
+    if(g.phase!=="play" || g.turn!=="guest") return null;
+    if(!handFresh(R)){ needHand(R); return null; }
+    const hand=myHand(R); if(!hand.length) return null;
+    return { c: botPick(R, g, hand) };
+  },
+  render(R, el){ draw(R, el); }
+};
+
+/* ---------- robot ---------- */
+function botPick(R, g, hand){
+  const lvl=R.botLevel;
+  if(lvl==="kolay" && Math.random()<.5) return hand[Math.floor(Math.random()*hand.length)];
+  const top=g.pile.length ? g.pile[g.pile.length-1] : null;
+  const pileN=g.pile.length+g.down;
+  const pileVal=g.pile.reduce((s,c)=>s+val(c),0) + g.down*0.3;
+  const finalCard = g.deckN===0 && g.hc.host===0 && hand.length===1;
+  const oppN=g.hc.host;
+  const seen=g.seen.match(/../g)||[];
+  const pool=Math.max(1, 52-seen.length-hand.length);   // cards I cannot see (deck, opponent hand, face-down)
+  function unseen(r){
+    const mine=hand.filter(c=>rk(c)===r).length;
+    if(lvl==="zor") return Math.max(0, 4-mine-seen.filter(c=>rk(c)===r).length);
+    return Math.max(0, 4-mine-(lvl==="orta" ? Math.floor(seen.filter(c=>rk(c)===r).length/2) : 0));
+  }
+  const pHas = r => { const u=unseen(r); return 1-Math.pow(1-Math.min(1,u/pool), oppN); };
+  let best=null, bs=-1e9;
+  for(const c of hand){
+    let s;
+    const canTake = top && (rk(c)===rk(top) || rk(c)==="J");
+    if(canTake){
+      let pis=0; if(g.pile.length===1 && g.down===0 && rk(c)===rk(top) && !finalCard) pis = rk(c)==="J" ? 20 : 10;
+      s = 4 + pileVal + val(c) + (pileN+1)*0.35 + pis;
+      if(rk(c)==="J" && rk(top)!=="J" && pileN<3 && pileVal<1.5 && hand.length>1) s -= 3.5;  // keep the jack for later
+    } else {
+      // leaving c on the pile: risk that the opponent captures it
+      const after=pileVal+val(c), n=pileN+1;
+      const pr = Math.min(1, pHas(rk(c)) + (rk(c)==="J" ? 0 : pHas("J")*0.6));
+      s = -val(c)*1.5 - pr*(after + n*0.35);
+      if(pileN===0) s -= pHas(rk(c)) * (rk(c)==="J" ? 20 : 10);     // pişti danger on empty table
+      if(rk(c)==="J") s -= 4;
+      if(lvl==="orta") s += Math.random()*1.2;
+    }
+    if(s>bs){ bs=s; best=c; }
+  }
+  return best;
+}
+
+/* ---------- drawing ---------- */
+function cardHTML(c, cls){
+  const d=document.createElement("div");
+  if(!c){ d.className="cd back"+(cls?" "+cls:""); return d; }
+  const r=rk(c), s=SUITS[st(c)], red="HD".includes(st(c));
+  d.className="cd"+(red?" red":"")+(cls?" "+cls:"");
+  d.dataset.c=c;
+  const corner = `<b>${rankLabel(r)}</b><i>${s}</i>`;
+  let center;
+  if(FACE[r]) center=`<div class="fr"></div><div class="ce face">${FACE[r]}<small>${s}</small></div>`;
+  else if(r==="A") center=`<div class="ce" style="font-size:46px">${s}</div>`;
+  else center=`<div class="ce">${s}</div>`;
+  d.innerHTML=`<div class="co tl">${corner}</div>${center}<div class="co br">${corner}</div>`;
+  return d;
+}
+function hash(c){ let h=0; for(const ch of c) h=(h*31+ch.charCodeAt(0))>>>0; return h; }
+function tilt(c){ const h=hash(c); return { r:(h%23)-11, x:(h>>3)%9-4, y:(h>>7)%7-3 }; }
+
+let V=null, anim=null, pendingTap=null, dom=null;
+function build(el){
+  el.innerHTML=`
+  <div class="turn them" id="pzTurn">…</div>
+  <div class="pz-score"><div class="pz-chip" id="pzMeChip"></div><div class="pz-chip" id="pzOpChip"></div></div>
+  <div class="pz-felt" id="pzFelt">
+    <div class="pz-row pz-opp"><div class="pz-hand" id="pzOpHand" style="display:flex;gap:4px"></div>
+      <div class="pz-side r"><div class="pz-cap" id="pzOpCap"></div></div></div>
+    <div class="pz-row pz-mid"><div class="pz-deck" id="pzDeck"></div><div class="pz-pile" id="pzPile"></div><div class="pz-pilen" id="pzPileN"></div></div>
+    <div class="pz-row pz-me"><div class="pz-hand my" id="pzHand" style="display:flex;gap:6px"></div></div>
+    <div class="pz-side r" style="top:auto;bottom:14px;transform:none"><div class="pz-cap" id="pzMyCap"></div></div>
+  </div>
+  <div class="pz-info" id="pzInfo"></div>`;
+  const $=id=>el.querySelector("#"+id);
+  dom={ el, turn:$("pzTurn"), meChip:$("pzMeChip"), opChip:$("pzOpChip"), felt:$("pzFelt"), opHand:$("pzOpHand"), opCap:$("pzOpCap"),
+    deck:$("pzDeck"), pile:$("pzPile"), pileN:$("pzPileN"), hand:$("pzHand"), myCap:$("pzMyCap"), info:$("pzInfo"), handKey:"" , opKey:"" };
+}
+function chip(R, node, role, g){
+  node.className="pz-chip "+role;
+  const tgt=g.target;
+  node.innerHTML="";
+  const nm=document.createElement("div"); nm.style.cssText="flex:1;min-width:0";
+  const n=document.createElement("div"); n.className="nm"; n.textContent=(role===R.role?"Sen":R.nameOf(role));
+  const sm=document.createElement("div"); sm.className="sm"; sm.textContent=g.capN[role]+" kart"+(g.pisN[role]?" · ⭐ "+g.pisN[role]+" pişti":"");
+  nm.append(n,sm); node.appendChild(nm);
+  const pt=document.createElement("div"); pt.className="pt"; pt.textContent = tgt ? g.tot[role] : (g.pisP[role]||0);
+  pt.title = tgt ? "Toplam" : "Pişti sayısı";
+  node.appendChild(pt);
+}
+function capStack(node, n, label){
+  node.innerHTML="";
+  if(!n){ node.style.visibility="hidden"; return; }
+  node.style.visibility="visible";
+  const w=document.createElement("div"); w.style.cssText="position:relative;width:34px;height:52px";
+  for(let i=0;i<Math.min(3,Math.ceil(n/6));i++){ const b=cardHTML(null,"xs"); b.style.cssText=`position:absolute;left:${i*2}px;top:${-i*2}px`; w.appendChild(b); }
+  const c=document.createElement("div"); c.className="cnt"; c.textContent=n; w.appendChild(c);
+  node.appendChild(w);
+}
+function drawPile(pile, down, fresh){
+  const P=dom.pile; P.innerHTML="";
+  for(let i=0;i<down;i++){ const b=cardHTML(null); b.style.transform=`translate(${-6+i*3}px,${-3+i*2}px) rotate(${-8+i*5}deg)`; P.appendChild(b); }
+  const vis=pile.slice(-7);
+  vis.forEach((c,i)=>{ const t=tilt(c); const d=cardHTML(c, fresh && i===vis.length-1 ? "land" : "");
+    d.style.transform=`translate(${t.x}px,${t.y}px) rotate(${t.r}deg)`; P.appendChild(d); });
+  const n=pile.length+down;
+  dom.pileN.textContent = n ? n+" kart yerde" : "Yer boş";
+}
+function drawDeck(n){
+  const D=dom.deck; D.innerHTML="";
+  if(!n){ D.style.visibility="hidden"; return; } D.style.visibility="visible";
+  const w=document.createElement("div"); w.style.cssText="position:relative;width:44px;height:62px";
+  for(let i=0;i<Math.min(4,Math.ceil(n/10));i++){ const b=cardHTML(null,"sm"); b.style.cssText=`position:absolute;left:${i*1.5}px;top:${-i*1.5}px`; w.appendChild(b); }
+  const c=document.createElement("div"); c.className="cnt"; c.textContent=n; w.appendChild(c); D.appendChild(w);
+}
+function burst(text){ const b=document.createElement("div"); b.className="burst"; b.textContent=text; dom.felt.appendChild(b); setTimeout(()=>b.remove(),1500); }
+function flyCard(c, from, to, cls){
+  return new Promise(res=>{
+    const f=cardHTML(c, cls||""); f.classList.add("flycard");
+    const fw=from.width||72;
+    f.style.transform=`translate(${from.left}px,${from.top}px) scale(${fw/72})`;
+    document.body.appendChild(f);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{ f.style.transform=`translate(${to.left}px,${to.top}px) scale(${(to.width||72)/72}) rotate(${to.rot||0}deg)`; if(to.fade) f.style.opacity="0"; }));
+    setTimeout(()=>{ f.remove(); res(); }, 340);
+  });
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function draw(R, el){
+  const g=R.state; if(!g) return;
+  if(!dom || !el.contains(dom.felt)) build(el);
+  if(!R.isHost && g.phase==="play" && !handFresh(R)) needHand(R);
+  const me=R.role, op=R.other;
+  // turn banner
+  const mine = g.phase==="play" && g.turn===me;
+  dom.turn.className="turn "+(mine?"me":"them");
+  dom.turn.textContent = g.phase==="sum" ? (g.handNo+". el bitti") : g.phase==="over" ? "Oyun bitti" : mine ? "Sıra sende – bir kart at" : "Sıra "+R.loc(R.oppName);
+  chip(R, dom.meChip, me, g); chip(R, dom.opChip, op, g);
+  // opponent hand (backs)
+  const ok=g.hc[op]+"_"+g.hv[op];
+  if(dom.opKey!==ok){
+    const dealt = g.hc[op]===4 && dom.opHand.children.length===0;
+    dom.opHand.innerHTML="";
+    for(let i=0;i<g.hc[op];i++){ const b=cardHTML(null,"sm"+(dealt?" deal":"")); if(dealt){ b.style.animationDelay=(i*90)+"ms"; b.style.setProperty("--dy","90px"); b.style.setProperty("--dx","-60px"); } dom.opHand.appendChild(b); }
+    dom.opKey=ok;
+  }
+  capStack(dom.opCap, g.capN[op]); capStack(dom.myCap, g.capN[me]);
+  drawDeck(g.deckN);
+  // pile with animation of the last move
+  if(!V || V.round!==R.round || g.last.n < V.n || g.last.deal && g.last.n!==V.n && !g.last.c){
+    V={ round:R.round, n:g.last.n, pile:g.pile.slice(), down:g.down }; drawPile(V.pile, V.down, false);
+  } else if(g.last.n!==V.n && !anim){
+    if(g.last.n===V.n+1 && g.last.c) runAnim(R, g); else { V={ round:R.round, n:g.last.n, pile:g.pile.slice(), down:g.down }; drawPile(V.pile, V.down, false); }
+  }
+  // my hand
+  const hand=myHand(R).filter(c=>c!==pendingTap);
+  const hk=hand.join(",")+"|"+mine;
+  if(dom.handKey!==hk){
+    const prev=new Set(Array.from(dom.hand.children).map(x=>x.dataset.c));
+    const dealt = hand.length===4 && prev.size<=1 && !prev.has(hand[0]);
+    dom.hand.innerHTML="";
+    hand.forEach((c,i)=>{
+      const d=cardHTML(c, "can"+(dealt||!prev.has(c)&&prev.size?" deal":""));
+      if(dealt){ d.style.animationDelay=(i*90)+"ms"; d.style.setProperty("--dy","-120px"); d.style.setProperty("--dx","-90px"); }
+      d.onclick=()=>tap(R, c, d);
+      dom.hand.appendChild(d);
+    });
+    dom.handKey=hk;
+  }
+  dom.hand.classList.toggle("turnon", mine);
+  // info
+  let info="";
+  if(g.phase==="play"){
+    const L=g.last;
+    if(L && L.c){ const who = L.by===me ? "Sen" : R.nameOf(L.by);
+      info = L.take ? (L.pis ? who+" pişti yaptı! +"+L.pis : who+" "+L.cnt+" kart aldı") : who+" "+pretty(L.c)+" attı";
+      if(L.deal) info += " · Yeni kartlar dağıtıldı";
+    } else info = (g.handNo>1 ? g.handNo+". el · " : "")+"Kartlar dağıtıldı. "+(g.turn===me?"İlk sen oynuyorsun.":R.nameOf(g.turn)+" başlıyor.");
+  }
+  if(g.target) info += (info?" · ":"")+"Hedef "+g.target;
+  dom.info.textContent=info;
+  // summary
+  const old=dom.felt.querySelector(".pz-sum");
+  if((g.phase==="sum"||g.phase==="over") && g.sum){ if(!old || old.dataset.k!==JSON.stringify(g.ready)+g.phase) drawSum(R, g, old); }
+  else if(old) old.remove();
+}
+function pretty(c){ return rankLabel(rk(c))+SUITS[st(c)]; }
+function tap(R, c, node){
+  const g=R.state;
+  if(!g || g.phase!=="play"){ return; }
+  if(g.turn!==R.role){ R.toast("Sıra "+R.loc(R.oppName)); return; }
+  if(pendingTap) return;
+  pendingTap=c; pendingTap_rect=node.getBoundingClientRect(); node.style.visibility="hidden";
+  setTimeout(()=>{ if(pendingTap===c){ pendingTap=null; R.render(); } }, 2500);
+  R.act({ c });
+}
+let pendingTap_rect=null;
+async function runAnim(R, g){
+  const L=g.last, me=R.role;
+  anim=true;
+  const pr=dom.pile.getBoundingClientRect();
+  let from;
+  if(L.by===me && pendingTap===L.c && pendingTap_rect) from=pendingTap_rect;
+  else if(L.by===me){ const h=dom.hand.getBoundingClientRect(); from={left:h.left+h.width/2-36, top:h.top, width:72}; }
+  else { const h=dom.opHand.getBoundingClientRect(); from={left:h.left+h.width/2-22, top:h.top, width:44}; }
+  const t=tilt(L.c);
+  await flyCard(L.c, from, {left:pr.left+t.x, top:pr.top+t.y, width:72, rot:t.r});
+  if(pendingTap===L.c) pendingTap=null;
+  V.pile.push(L.c); drawPile(V.pile, V.down, true);
+  if(L.take){
+    if(L.pis) burst(L.pis===20 ? "VALE PİŞTİ! +20" : "PİŞTİ! +10");
+    await sleep(L.pis ? 650 : 380);
+    const cap=(L.by===me ? dom.myCap : dom.opCap).getBoundingClientRect();
+    const tgt = cap.width ? {left:cap.left, top:cap.top, width:34, fade:true} : {left:pr.left, top: L.by===me ? pr.top+160 : pr.top-160, width:40, fade:true};
+    const cards=Array.from(dom.pile.children);
+    cards.forEach((n,i)=>{ n.style.transition="transform .35s ease-in, opacity .35s"; n.style.transform=`translate(${tgt.left-pr.left}px,${tgt.top-pr.top}px) scale(.45) rotate(${i*7}deg)`; n.style.opacity="0"; });
+    R.buzz(L.pis?[40,40,80]:30);
+    await sleep(380);
+  }
+  anim=false;
+  const cur=R.state;
+  V={ round:R.round, n:L.n, pile:(cur && cur.last.n===L.n ? cur.pile : g.pile).slice(), down:(cur && cur.last.n===L.n ? cur.down : g.down) };
+  drawPile(V.pile, V.down, false);
+  R.render();
+}
+function drawSum(R, g, old){
+  if(old) old.remove();
+  const s=g.sum, me=R.role, op=R.other;
+  const box=document.createElement("div"); box.className="pz-sum"; box.dataset.k=JSON.stringify(g.ready)+g.phase;
+  const nm=r=> r===me ? "Sen" : R.nameOf(r);
+  const row=(label, f)=>`<tr><td>${label}</td><td>${f(me)}</td><td>${f(op)}</td></tr>`;
+  box.innerHTML=`<h2>${g.handNo}. el sonucu</h2>
+   <table><tr><th></th><th class="who ${me}">${esc(nm(me))}</th><th class="who ${op}">${esc(nm(op))}</th></tr>
+   ${row("Kart sayısı", r=>s[r].cards)}
+   ${row("Çok kart (+3)", r=>s[r].most?"+3":"–")}
+   ${row("As, vale, ♣2, ♦10", r=>s[r].pts)}
+   ${row("Pişti", r=>s[r].pis?"+"+s[r].pis:"–")}
+   <tr class="tot"><td>Bu el</td><td>${s[me].total}</td><td>${s[op].total}</td></tr>
+   ${g.target?`<tr class="tot"><td>Toplam</td><td>${g.tot[me]}</td><td>${g.tot[op]}</td></tr>`:""}
+   </table>`;
+  if(g.phase==="sum"){
+    if(g.ready[me]){ const w=document.createElement("div"); w.className="wait"; w.textContent=R.oppName+" bekleniyor…"; box.appendChild(w); }
+    else { const b=document.createElement("button"); b.className="btn"; b.textContent="Sonraki el"; b.onclick=()=>{ b.disabled=true; R.act({next:1}); }; box.appendChild(b);
+      if(g.ready[op]){ const w=document.createElement("div"); w.className="wait"; w.textContent=R.oppName+" hazır"; box.appendChild(w); } }
+  }
+  dom.felt.appendChild(box);
+}
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+Room.mount(game);
+})();
+</script>
+</body>
+</html>
