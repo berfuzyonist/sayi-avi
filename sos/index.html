@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>SOS</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.sos{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.sos .score{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 12px}
+.sos .sp{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:14px;background:#0003;border:1px solid var(--line);font-weight:800;min-width:0;transition:border-color .3s, box-shadow .3s}
+.sos .sp.now{border-color:currentColor;box-shadow:0 0 16px -4px currentColor}
+.sos .sp.host{color:var(--p1)} .sos .sp.guest{color:var(--p2)}
+.sos .sp b{font-size:24px;color:var(--text);font-variant-numeric:tabular-nums;transition:transform .2s}
+.sos .sp b.bump{animation:bump .5s ease}
+@keyframes bump{40%{transform:scale(1.5)}}
+.sos .sp .nm{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.sos .sp small{font-size:11px;color:var(--mute);font-weight:600}
+.sos .dash{color:var(--mute);font-weight:700}
+.sos .pick{display:flex;gap:10px;margin:0 0 12px}
+.sos .lt{flex:1;height:58px;border-radius:16px;border:2px solid var(--line);background:#0003;color:var(--mute);font-size:32px;font-weight:900;cursor:pointer;
+  font-family:inherit;display:flex;align-items:center;justify-content:center;gap:8px;transition:all .15s}
+.sos .lt.on{background:linear-gradient(135deg,var(--acc),var(--acc2));border-color:transparent;color:#1a0f1f;box-shadow:0 6px 18px #ff6f9150;transform:translateY(-2px)}
+.sos .lt.off{opacity:.45}
+.sos .lt small{font-size:12px;font-weight:700;opacity:.8}
+.sos .frame{position:relative;padding:8px;border-radius:20px;background:linear-gradient(160deg,#3b3170,#271f52);box-shadow:0 14px 34px #0008, inset 0 2px 0 #ffffff22}
+.sos .grid{display:grid;gap:4px;position:relative}
+.sos .cell{aspect-ratio:1;border-radius:10px;background:#14102a;box-shadow:inset 0 2px 4px #0009;display:flex;align-items:center;justify-content:center;
+  font-weight:900;color:#f4f0ff;cursor:pointer;transition:background .15s, transform .1s}
+.sos .cell.free:active{transform:scale(.9);background:#2c2549}
+.sos.mine .cell.free{background:#1b1636}
+.sos .cell.last{box-shadow:inset 0 0 0 2px #ffffff66}
+.sos .cell span{display:block;line-height:1}
+.sos .cell span.new{animation:pop .3s ease}
+.sos .cell.o span{color:#ffd9a0}
+.sos svg.ov{position:absolute;inset:8px;width:calc(100% - 16px);height:calc(100% - 16px);pointer-events:none;overflow:visible}
+.sos svg.ov line{stroke-linecap:round;stroke-width:.11;opacity:.85}
+.sos svg.ov line.host{stroke:var(--p1);filter:drop-shadow(0 0 .08px var(--p1))}
+.sos svg.ov line.guest{stroke:var(--p2)}
+.sos svg.ov line.new{stroke-dasharray:3;stroke-dashoffset:3;animation:draw .5s ease-out forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.sos .legend{display:flex;justify-content:center;flex-wrap:wrap;gap:6px 16px;margin-top:12px;font-size:13px;color:var(--mute);text-align:center}
+.sos .burst{position:absolute;left:50%;top:40%;transform:translate(-50%,-50%);font-size:44px;font-weight:900;pointer-events:none;
+  background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent;animation:burst 1.1s ease-out forwards;z-index:3;white-space:nowrap}
+@keyframes burst{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}25%{transform:translate(-50%,-50%) scale(1.15);opacity:1}70%{opacity:1}100%{transform:translate(-50%,-110%) scale(1);opacity:0}}
+.sos.over .cell span{opacity:.8}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+/* ---- geometry: every S-O-S triple [a, middle, c] ---- */
+const TRI = {};
+function triples(n){
+  if(TRI[n]) return TRI[n];
+  const all=[], at=Array.from({length:n*n},()=>[]);
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++) for(const [dr,dc] of [[0,1],[1,0],[1,1],[1,-1]]){
+    const r2=r+2*dr, c2=c+2*dc; if(r2<0||r2>=n||c2<0||c2>=n) continue;
+    const t=[r*n+c,(r+dr)*n+c+dc,r2*n+c2]; const k=all.length; all.push(t); t.forEach(i=>at[i].push(k));
+  }
+  return TRI[n]={all, at};
+}
+// how many SOS the letter L at empty cell i would complete (b = array of chars, "." empty)
+function gain(b, n, i, L){
+  const T=triples(n); let s=0;
+  for(const k of T.at[i]){ const [a,m,c]=T.all[k];
+    const A = a===i?L:b[a], M = m===i?L:b[m], C = c===i?L:b[c];
+    if(A==="S"&&M==="O"&&C==="S") s++; }
+  return s;
+}
+function found(b, n, i){ // triples completed through cell i (already placed)
+  const T=triples(n); return T.at[i].map(k=>T.all[k]).filter(([a,m,c])=>b[a]==="S"&&b[m]==="O"&&b[c]==="S");
+}
+function empties(b){ const e=[]; for(let i=0;i<b.length;i++) if(b[i]===".") e.push(i); return e; }
+function bestReply(b, n, cap){ let m=0; for(let j=0;j<b.length;j++) if(b[j]===".") for(const L of "SO"){ const v=gain(b,n,j,L); if(v>m){ m=v; if(m>=cap) return m; } } return m; }
+const rnd = a => a[Math.floor(Math.random()*a.length)];
+
+let sel = "S", ui = null, shownMv = -1, shownLn = 0, shownPts = null;
+
+Room.mount({
+  id: "sos",
+  title: "SOS",
+  icon: "🆘",
+  tagline: "S mi, O mu? Sırayla yaz, SOS'u tamamlayan puanı kapar.",
+  rules: [
+    "Sırayla boş bir kareye S ya da O yazarsınız (önce harfi seç, sonra kareye dokun).",
+    "Yan yana, alt alta ya da çapraz S-O-S oluşturan her dizi 1 puan; çizgi senin renginde çekilir.",
+    "SOS yapan bir hamle daha oynar; bir harfle birden çok SOS yapılabilir.",
+    "Tahta dolunca en çok SOS yapan kazanır. Rövanşta ilk hamle diğer oyuncuya geçer."
+  ],
+  setup: [{ key:"size", label:"Tahta", choices:[[5,"5×5"],[6,"6×6"],[8,"8×8"]], def:6 }],
+  init(R){
+    const n = R.settings.size || 6;
+    const prev = R.state;
+    return { n, b: ".".repeat(n*n), turn: R.starter, pts:{host:0,guest:0}, ln:[], last:-1, mv:0, extra:0,
+             wins: prev && prev.wins || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && g.mv < g.n*g.n ? g.turn : null; },
+  onRound(){ shownMv = -1; shownLn = 0; shownPts = null; sel = "S"; },
+  bot(R){
+    const g = R.state; if(!g || g.turn!==R.role || g.mv>=g.n*g.n) return null;
+    const n=g.n, b=g.b.split(""), lvl=R.botLevel, e=empties(b);
+    const moves=[]; for(const i of e) for(const L of "SO") moves.push({i, l:L, v:gain(b,n,i,L)});
+    if(lvl==="kolay" && Math.random()<.5) return rnd(moves);
+    const top=Math.max(...moves.map(m=>m.v));
+    const takeP = lvl==="kolay" ? .5 : lvl==="orta" ? .92 : 1;
+    if(top>0 && Math.random()<takeP){ const c=moves.filter(m=>m.v===top); return rnd(c); }
+    if(lvl==="kolay") return rnd(moves.filter(m=>m.v===0).length ? moves.filter(m=>m.v===0) : moves);
+    // look one reply ahead: what does each quiet move hand to the opponent?
+    const quiet = moves.filter(m=>m.v===0);
+    const pool = quiet.length ? quiet : moves;
+    if(lvl==="orta" && Math.random()<.35) return rnd(pool);
+    let best=[], bv=1e9;
+    for(const m of pool){ b[m.i]=m.l; const r=bestReply(b,n,bv); b[m.i]=".";
+      if(r<bv){ bv=r; best=[m]; } else if(r===bv) best.push(m); }
+    return rnd(best);
+  },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    const N=g.n*g.n; if(g.mv>=N || g.turn!==by) return;
+    const i = a && a.i, L = a && a.l;
+    if(!Number.isInteger(i) || i<0 || i>=N || (L!=="S" && L!=="O")) return;
+    const b=g.b.split(""); if(b[i]!==".") return;
+    b[i]=L; g.b=b.join(""); g.last=i; g.mv++;
+    const f=found(b, g.n, i);
+    f.forEach(([x,,z])=>g.ln.push([x,z,by==="host"?0:1]));
+    g.pts[by]+=f.length; g.extra=f.length;
+    if(!f.length) g.turn = by==="host" ? "guest" : "host";
+    if(g.mv>=N){
+      const h=g.pts.host, q=g.pts.guest, w = h>q ? "host" : q>h ? "guest" : null;
+      if(w) g.wins[w]++;
+      R.setState(g);
+      R.end({ winner:w, text: "SOS: "+R.nameOf("host")+" "+h+" – "+q+" "+R.nameOf("guest")+" · Maç: "+g.wins.host+"–"+g.wins.guest });
+      return;
+    }
+    R.setState(g);
+  },
+  render(R, el){
+    const g = R.state; if(!g) return;
+    const n=g.n, N=n*n;
+    if(!ui || ui.el!==el || !el.contains(ui.root) || ui.n!==n){
+      el.innerHTML="";
+      const root=document.createElement("div"); root.className="sos";
+      root.innerHTML = '<div class="turn"></div><div class="score"></div><div class="pick"><button class="lt" data-l="S">S</button><button class="lt" data-l="O">O</button></div>'+
+        '<div class="frame"><div class="grid"></div><svg class="ov" viewBox="0 0 '+n+' '+n+'" preserveAspectRatio="none"></svg></div><div class="legend"></div>';
+      el.appendChild(root);
+      const grid=root.querySelector(".grid"); grid.style.gridTemplateColumns="repeat("+n+",1fr)";
+      grid.style.gap = n>=8 ? "3px" : "4px";
+      const cells=[];
+      for(let i=0;i<N;i++){ const c=document.createElement("div"); c.className="cell"; c.style.fontSize=Math.round(230/n)+"px";
+        c.onclick=()=>{ const s=R.state; if(!s || s.turn!==R.role || s.b[i]!=="." || s.mv>=N || R.ended) return; R.act({i, l:sel}); };
+        grid.appendChild(c); cells.push(c); }
+      root.querySelectorAll(".lt").forEach(btn=>btn.onclick=()=>{ sel=btn.dataset.l; R.render(); });
+      ui={el, root, n, cells, turn:root.querySelector(".turn"), score:root.querySelector(".score"), pick:root.querySelectorAll(".lt"),
+          svg:root.querySelector("svg"), frame:root.querySelector(".frame"), legend:root.querySelector(".legend")};
+      shownMv=-1; shownLn=0;
+    }
+    const over = g.mv>=N || !!R.ended;
+    const mine = g.turn===R.role && !over;
+    ui.root.classList.toggle("mine", mine); ui.root.classList.toggle("over", over);
+    // turn banner
+    ui.turn.className="turn "+(mine?"me":"them");
+    const scorerLast = g.extra>0 && g.mv>0;
+    ui.turn.textContent = over ? "Oyun bitti" :
+      mine ? (scorerLast ? "SOS! Bir hamle daha 🎉" : "Sıra sende") :
+      (scorerLast ? R.oppName+" SOS yaptı, yine oynuyor" : "Sıra "+R.loc(R.oppName));
+    // score
+    ui.score.innerHTML="";
+    const chip=(r)=>{ const d=document.createElement("div"); d.className="sp "+r+(g.turn===r&&!over?" now":"");
+      const nm=document.createElement("span"); nm.className="nm"; nm.textContent=R.nameOf(r);
+      const v=document.createElement("b"); v.textContent=g.pts[r];
+      if(shownPts && shownPts[r]!==g.pts[r]) v.classList.add("bump");
+      const w=document.createElement("small"); w.textContent="🏆"+g.wins[r];
+      if(r==="host") d.append(nm,v,w); else d.append(w,v,nm); return d; };
+    const dash=document.createElement("span"); dash.className="dash"; dash.textContent="–";
+    ui.score.append(chip("host"), dash, chip("guest"));
+    shownPts = {host:g.pts.host, guest:g.pts.guest};
+    // letter picker
+    ui.pick.forEach(btn=>{ btn.classList.toggle("on", btn.dataset.l===sel); btn.classList.toggle("off", !mine); });
+    // cells
+    const fresh = g.mv!==shownMv && shownMv!==-1;
+    for(let i=0;i<N;i++){
+      const ch=g.b[i], c=ui.cells[i];
+      c.className="cell"+(ch==="."?" free":" "+ch.toLowerCase())+(i===g.last?" last":"");
+      const cur=c.firstChild ? c.firstChild.textContent : "";
+      const want= ch==="." ? "" : ch;
+      if(cur!==want){ c.innerHTML=""; if(want){ const s=document.createElement("span"); s.textContent=want; if(fresh) s.className="new"; c.appendChild(s); } }
+    }
+    // lines
+    if(g.ln.length<shownLn){ ui.svg.innerHTML=""; shownLn=0; }
+    const NS="http://www.w3.org/2000/svg";
+    for(let k=shownLn;k<g.ln.length;k++){
+      const [a,z,o]=g.ln[k]; const l=document.createElementNS(NS,"line");
+      l.setAttribute("x1",(a%n)+.5); l.setAttribute("y1",Math.floor(a/n)+.5);
+      l.setAttribute("x2",(z%n)+.5); l.setAttribute("y2",Math.floor(z/n)+.5);
+      l.setAttribute("class",(o?"guest":"host")+(shownMv!==-1?" new":""));
+      ui.svg.appendChild(l);
+    }
+    if(fresh && g.ln.length>shownLn){
+      const bst=document.createElement("div"); bst.className="burst"; const k=g.ln.length-shownLn;
+      bst.textContent = k>1 ? "SOS ×"+k+"!" : "SOS!"; ui.frame.appendChild(bst); setTimeout(()=>bst.remove(),1200);
+      if(g.turn===R.role) R.buzz(60);
+    }
+    shownLn=g.ln.length; shownMv=g.mv;
+    ui.legend.textContent = (mine ? "Seçili harf: "+sel+" · " : "") + "Boş kare: "+(N-g.mv)+" · SOS yapan tekrar oynar";
+  }
+});
+})();
+</script>
+</body>
+</html>

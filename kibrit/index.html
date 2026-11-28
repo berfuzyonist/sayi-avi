@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Kibrit</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.kb{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.kb .score{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px}
+.kb .sp{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:14px;background:#0003;border:1px solid var(--line);font-weight:800;min-width:0;transition:border-color .3s, box-shadow .3s}
+.kb .sp.now{border-color:currentColor;box-shadow:0 0 16px -4px currentColor}
+.kb .sp.host{color:var(--p1)} .kb .sp.guest{color:var(--p2)}
+.kb .sp b{font-size:20px;color:var(--text);font-variant-numeric:tabular-nums}
+.kb .sp .nm{max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.kb .dash{color:var(--mute);font-weight:700}
+.kb .hint{text-align:center;font-size:13px;color:var(--mute);margin:0 0 10px;min-height:18px}
+.kb .hint b{color:var(--text)}
+.kb .table{position:relative;border-radius:22px;padding:16px 8px 12px;
+  background:radial-gradient(120% 90% at 50% 0%,#3a2d63 0%,#251d47 60%,#1c1638 100%);box-shadow:0 14px 34px #0008, inset 0 2px 0 #ffffff1c}
+.kb .rowm{display:flex;justify-content:center;align-items:flex-end;gap:0;padding:4px 0 6px;border-radius:16px;position:relative;transition:background .2s}
+.kb .rowm + .rowm{margin-top:6px}
+.kb .rowm.sel{background:#ffffff0d}
+.kb .rowm .tag{position:absolute;left:6px;top:50%;transform:translateY(-50%);font-size:12px;font-weight:800;color:var(--mute);width:18px;text-align:center}
+.kb .m{flex:0 0 auto;display:flex;justify-content:center;cursor:pointer;padding:4px 0;transition:transform .18s cubic-bezier(.3,1.6,.5,1)}
+.kb .m svg{display:block;overflow:visible;filter:drop-shadow(0 4px 3px #0007)}
+.kb .m.on{transform:translateY(-14px) rotate(-4deg)}
+.kb .m.on svg{filter:drop-shadow(0 0 7px #ffb86bcc) drop-shadow(0 6px 4px #0008)}
+.kb .m.gone{visibility:hidden;pointer-events:none}
+.kb .m .fl{opacity:0;transform-origin:11px 20px}
+.kb .m.burn{pointer-events:none}
+.kb .m.burn svg{animation:burn 1.15s ease-in forwards}
+.kb .m.burn .fl{animation:flame 1.15s ease-out forwards}
+.kb .m.burn .hd{animation:char 1.15s forwards}
+@keyframes burn{0%{transform:none}35%{transform:translateY(-4px)}100%{transform:translateY(-22px) rotate(8deg) scale(.85);opacity:0;filter:brightness(.3)}}
+@keyframes flame{0%{opacity:0;transform:scale(.2)}15%{opacity:1;transform:scale(1.25)}30%{transform:scale(.95)}45%{transform:scale(1.15)}60%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.6) translateY(-6px)}}
+@keyframes char{40%{filter:brightness(1)}100%{filter:brightness(.15)}}
+.kb .m.last svg{filter:drop-shadow(0 4px 3px #0007)}
+.kb .bar{display:flex;gap:10px;margin-top:12px}
+.kb .bar .btn{margin:0}
+.kb .bar .btn.go{flex:2}
+.kb .bar .btn.sec{flex:1}
+.kb .left{text-align:center;font-size:13px;color:var(--mute);margin-top:10px}
+.kb .lastmv{text-align:center;font-size:12px;color:var(--mute);margin-top:6px;min-height:16px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="kbWood" x1="0" x2="1"><stop offset="0" stop-color="#c9955a"/><stop offset=".45" stop-color="#f3d39c"/><stop offset="1" stop-color="#b07b42"/></linearGradient>
+  <radialGradient id="kbHead" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ff9a7a"/><stop offset=".35" stop-color="#e2412b"/><stop offset="1" stop-color="#8e1a12"/></radialGradient>
+  <radialGradient id="kbFlame" cx=".5" cy=".75" r=".7"><stop offset="0" stop-color="#fff6c2"/><stop offset=".35" stop-color="#ffd34d"/><stop offset=".7" stop-color="#ff7a1a"/><stop offset="1" stop-color="#ff3d00" stop-opacity="0"/></radialGradient>
+</defs></svg>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const pop = x => { let c=0; while(x){ x&=x-1; c++; } return c; };
+const rnd = a => a[Math.floor(Math.random()*a.length)];
+const LAYOUT = { tek:[21], nim:[3,4,5] };
+
+/* ---- perfect solver: memo over sorted heap sizes ---- */
+const MEMO = {};
+function wins(h, max, mis){                       // can the player to move force a win?
+  const key=max+"|"+(mis?1:0)+"|"+h.slice().sort((a,b)=>a-b).join(",");
+  if(key in MEMO) return MEMO[key];
+  let res;
+  if(h.every(x=>x===0)) res = mis;                // opponent took the last match
+  else { res=false;
+    outer: for(let r=0;r<h.length;r++) for(let k=1;k<=Math.min(h[r], max||h[r]);k++){
+      const n=h.slice(); n[r]-=k; if(!wins(n,max,mis)){ res=true; break outer; } } }
+  return MEMO[key]=res;
+}
+function allMoves(h, max){ const out=[]; h.forEach((x,r)=>{ for(let k=1;k<=Math.min(x, max||x);k++) out.push({r,k}); }); return out; }
+
+let sel = { r:-1, m:0 }, ui = null, shownKey = "", prevRows = null;
+
+function MATCH(){
+  return '<svg width="22" height="100" viewBox="0 0 22 100">'+
+    '<rect x="8" y="16" width="6" height="82" rx="2" fill="url(#kbWood)"/>'+
+    '<rect x="8.6" y="20" width="1.4" height="74" rx=".7" fill="#fff" opacity=".28"/>'+
+    '<ellipse class="hd" cx="11" cy="14" rx="6.2" ry="9.5" fill="url(#kbHead)"/>'+
+    '<ellipse cx="9" cy="10" rx="1.8" ry="3" fill="#fff" opacity=".35"/>'+
+    '<path class="fl" d="M11 -22 C 3 -8, 1 2, 5 10 C 7 15, 15 15, 17 10 C 21 2, 18 -10, 11 -22 Z" fill="url(#kbFlame)"/>'+
+    '</svg>';
+}
+
+Room.mount({
+  id: "kibrit",
+  title: "Kibrit",
+  icon: "🔥",
+  tagline: "Nim oyunu kibritle: sırayla kibrit al, sonuncuya dikkat!",
+  rules: [
+    "Sırayla kibrit alırsınız: almak istediklerine dokun, sonra \"Al\" de. Pas geçmek yok.",
+    "Tek sıra: 21 kibrit var, her seferde 1, 2 ya da 3 kibrit alınır.",
+    "Klasik Nim: 3, 4 ve 5 kibritlik sıralar; bir hamlede tek bir sıradan istediğin kadar alırsın.",
+    "Lobide seçilir: son kibriti alan kaybeder (klasik) ya da kazanır.",
+    "Rövanşta ilk hamle diğer oyuncuya geçer."
+  ],
+  setup: [
+    { key:"mode", label:"Oyun", choices:[["tek","Tek sıra · 21 kibrit, 1–3 al"],["nim","Klasik Nim · 3-4-5 sıra"]], def:"tek" },
+    { key:"last", label:"Son kibriti alan", choices:[["lose","Kaybeder"],["win","Kazanır"]], def:"lose" }
+  ],
+  init(R){
+    const mode = R.settings.mode==="nim" ? "nim" : "tek";
+    const len = LAYOUT[mode];
+    const prev = R.state;
+    return { mode, mis: R.settings.last!=="win", len, rows: len.map(n=>(1<<n)-1), max: mode==="tek" ? 3 : 0,
+             turn: R.starter, last: null, mv: 0, done: 0, wins: prev && prev.wins || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && !g.done ? g.turn : null; },
+  onRound(){ sel = { r:-1, m:0 }; shownKey = ""; prevRows = null; },
+  bot(R){
+    const g = R.state; if(!g || g.done || g.turn!==R.role) return null;
+    const h = g.rows.map(pop), lvl = R.botLevel;
+    const moves = allMoves(h, g.max);
+    const good = moves.filter(({r,k})=>{ const n=h.slice(); n[r]-=k; return !wins(n, g.max, g.mis); });
+    const smart = lvl==="zor" ? 1 : lvl==="orta" ? .65 : .2;
+    let mv;
+    if(good.length && Math.random()<smart) mv = rnd(good);
+    else if(lvl==="zor"){ // losing position: take one from the biggest row and hope for a slip
+      const big = h.indexOf(Math.max(...h)); mv = { r:big, k:1 };
+    } else {
+      // never pointlessly suicide on orta: avoid taking the very last match in misère if there is any other move
+      let pool = moves;
+      if(lvl!=="kolay" && g.mis){ const tot=h.reduce((a,b)=>a+b,0); const ok=moves.filter(m=>m.k<tot); if(ok.length) pool=ok; }
+      mv = rnd(pool);
+    }
+    // turn k into a bitmask: take the right-most remaining matches of that row
+    let m=0, left=mv.k; for(let b=g.len[mv.r]-1;b>=0 && left;b--) if(g.rows[mv.r]&(1<<b)){ m|=1<<b; left--; }
+    return { r:mv.r, m };
+  },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(g.done || g.turn!==by || !a) return;
+    const r=a.r, m=a.m;
+    if(!Number.isInteger(r) || r<0 || r>=g.rows.length || !Number.isInteger(m) || m<=0) return;
+    if((m & ~g.rows[r])!==0) return;
+    const k=pop(m); if(g.max && k>g.max) return;
+    g.rows[r] &= ~m; g.last = { r, m, by, k }; g.mv++;
+    if(g.rows.every(x=>x===0)){
+      g.done = 1;
+      const w = g.mis ? (by==="host"?"guest":"host") : by;
+      g.wins[w]++;
+      R.setState(g);
+      R.end({ winner:w, text: "Son kibriti "+R.nameOf(by)+" aldı. · Maç: "+R.nameOf("host")+" "+g.wins.host+" – "+g.wins.guest+" "+R.nameOf("guest") });
+      return;
+    }
+    g.turn = by==="host" ? "guest" : "host";
+    R.setState(g);
+  },
+  render(R, el){
+    const g = R.state; if(!g) return;
+    const key = R.round+"|"+g.mode;
+    if(!ui || ui.el!==el || !el.contains(ui.root) || shownKey!==key){
+      el.innerHTML="";
+      const root=document.createElement("div"); root.className="kb";
+      root.innerHTML='<div class="turn"></div><div class="score"></div><div class="hint"></div><div class="table"></div>'+
+        '<div class="bar"><button class="btn sec cl">Vazgeç</button><button class="btn go">Al</button></div><div class="left"></div>';
+      el.appendChild(root);
+      const table=root.querySelector(".table"), rowsEl=[], mEl=[];
+      g.len.forEach((n,r)=>{
+        mEl[r]=[];
+        // tek mode: show 21 as three lines of 7, all belonging to row 0
+        const lines = g.mode==="tek" ? 3 : 1, per = Math.ceil(n/lines);
+        for(let ln=0; ln<lines; ln++){
+          const row=document.createElement("div"); row.className="rowm"; row.dataset.r=r;
+          if(g.mode==="nim"){ const t=document.createElement("span"); t.className="tag"; t.textContent=r+1; row.appendChild(t); }
+          for(let j=ln*per; j<Math.min(n,(ln+1)*per); j++){
+            const d=document.createElement("div"); d.className="m"; d.innerHTML=MATCH();
+            d.style.width = g.mode==="tek" ? "44px" : "52px";
+            const svg=d.firstChild; if(g.mode==="tek"){ svg.setAttribute("width","20"); svg.setAttribute("height","82"); }
+            d.onclick=()=>tap(R, r, j);
+            row.appendChild(d); mEl[r][j]=d;
+          }
+          table.appendChild(row); rowsEl.push(row);
+        }
+      });
+      const last=document.createElement("div"); last.className="lastmv"; table.appendChild(last);
+      root.querySelector(".cl").onclick=()=>{ sel={r:-1,m:0}; R.render(); };
+      root.querySelector(".go").onclick=()=>{ const s=R.state; if(!s || s.done || s.turn!==R.role || sel.r<0 || !sel.m) return;
+        R.act({ r:sel.r, m:sel.m }); sel={r:-1,m:0}; R.render(); };
+      ui={el, root, rowsEl, mEl, last, turn:root.querySelector(".turn"), score:root.querySelector(".score"), hint:root.querySelector(".hint"),
+          go:root.querySelector(".go"), cl:root.querySelector(".cl"), left:root.querySelector(".left")};
+      shownKey=key; prevRows=null;
+    }
+    const over = !!g.done || !!R.ended, mine = g.turn===R.role && !over;
+    // drop a stale selection (state moved on)
+    if(sel.r>=0 && (!mine || (sel.m & ~g.rows[sel.r]))) sel={r:-1,m:0};
+    ui.turn.className="turn "+(mine?"me":"them");
+    ui.turn.textContent = over ? "Oyun bitti" : mine ? "Sıra sende 🔥" : "Sıra "+R.loc(R.oppName);
+    ui.score.innerHTML="";
+    const chip=r=>{ const d=document.createElement("div"); d.className="sp "+r+(g.turn===r&&!over?" now":"");
+      const nm=document.createElement("span"); nm.className="nm"; nm.textContent=R.nameOf(r);
+      const v=document.createElement("b"); v.textContent="🏆 "+g.wins[r];
+      if(r==="host") d.append(nm,v); else d.append(v,nm); return d; };
+    const dash=document.createElement("span"); dash.className="dash"; dash.textContent="–";
+    ui.score.append(chip("host"),dash,chip("guest"));
+    ui.hint.innerHTML = (g.mode==="tek" ? "1, 2 ya da 3 kibrit al" : "Bir sıradan istediğin kadar al") +
+      " · Son kibriti alan <b>"+(g.mis?"kaybeder":"kazanır")+"</b>";
+    // matches
+    g.len.forEach((n,r)=>{ for(let j=0;j<n;j++){
+      const d=ui.mEl[r][j], has=!!(g.rows[r]&(1<<j)), had = prevRows ? !!(prevRows[r]&(1<<j)) : has;
+      if(!has){
+        if(had && !d.classList.contains("burn") && !d.classList.contains("gone")){
+          d.classList.remove("on"); d.classList.add("burn");
+          setTimeout(()=>{ d.classList.remove("burn"); d.classList.add("gone"); }, 1200);
+        } else if(!d.classList.contains("burn")) d.classList.add("gone");
+      } else { d.classList.remove("gone","burn"); d.classList.toggle("on", sel.r===r && !!(sel.m&(1<<j))); }
+    } });
+    ui.rowsEl.forEach(x=>x.classList.toggle("sel", +x.dataset.r===sel.r && mine));
+    prevRows = g.rows.slice();
+    const k=pop(sel.m);
+    ui.go.disabled = !mine || !k; ui.cl.disabled = !mine || !k;
+    ui.go.textContent = k ? "Al ("+k+")" : "Al";
+    ui.bar = ui.go.parentNode; ui.bar.classList.toggle("hidden", over);
+    const total=g.rows.reduce((a,x)=>a+pop(x),0);
+    ui.left.textContent = over ? "" : "Masada "+total+" kibrit kaldı" + (g.mode==="nim" ? " ("+g.rows.map(pop).join(" · ")+")" : "");
+    ui.last.textContent = g.last ? (g.last.by===R.role ? "Sen" : R.nameOf(g.last.by))+" "+g.last.k+" kibrit aldı" : "";
+  }
+});
+
+function tap(R, r, j){
+  const g=R.state; if(!g || g.done || R.ended) return;
+  if(g.turn!==R.role){ R.toast("Sıra "+R.loc(R.oppName)); return; }
+  if(!(g.rows[r]&(1<<j))) return;
+  if(sel.r!==r) sel={r, m:0};
+  const bit=1<<j;
+  if(sel.m&bit) sel.m&=~bit;
+  else { if(g.max && pop(sel.m)>=g.max){ R.toast("En fazla "+g.max+" kibrit alabilirsin"); return; } sel.m|=bit; }
+  if(!sel.m) sel.r=-1;
+  R.render();
+}
+})();
+</script>
+</body>
+</html>
