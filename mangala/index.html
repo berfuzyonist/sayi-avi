@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Mangala</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.mg{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.mg .score{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px}
+.mg .sp{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:14px;background:#0003;border:1px solid var(--line);font-weight:800;transition:border-color .3s, box-shadow .3s}
+.mg .sp.now{border-color:currentColor;box-shadow:0 0 16px -4px currentColor}
+.mg .sp.host{color:var(--p1)} .mg .sp.guest{color:var(--p2)}
+.mg .sp b{font-size:20px;color:var(--text);font-variant-numeric:tabular-nums}
+.mg .sp .nm{max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.mg .dash{color:var(--mute);font-size:13px;font-weight:700}
+.mg .board{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px;border-radius:26px;
+  background:linear-gradient(160deg,#8a5a32,#6b4122 45%,#55321a);box-shadow:0 16px 36px #000a, inset 0 2px 0 #ffffff30, inset 0 -5px 0 #0005}
+.mg .board::before{content:"";position:absolute;inset:0;border-radius:26px;pointer-events:none;
+  background:repeating-linear-gradient(100deg,#0000 0 14px,#00000010 14px 16px,#0000 16px 34px,#ffffff08 34px 35px)}
+.mg .pit,.mg .store{position:relative;border-radius:999px;background:radial-gradient(ellipse at 50% 35%,#2b170a 0%,#3d2311 55%,#4c2d17 100%);
+  box-shadow:inset 0 5px 12px #000b, 0 1px 0 #ffffff26;height:56px;transition:box-shadow .2s, transform .12s}
+.mg .store{grid-column:1 / span 2;height:70px;border-radius:36px}
+.mg .pit.mine.can{cursor:pointer;box-shadow:inset 0 5px 12px #000b, 0 0 0 2px #ffd16699, 0 0 14px #ffd16655}
+.mg .pit.mine.can:active{transform:scale(.96)}
+.mg .pit.hl,.mg .store.hl{box-shadow:inset 0 5px 12px #000b, 0 0 0 2px #fff, 0 0 18px #ffffffaa}
+.mg .pit.last{box-shadow:inset 0 5px 12px #000b, 0 0 0 2px #4fd1a5aa}
+.mg .pit.cap,.mg .store.cap{animation:capf .5s ease 2}
+@keyframes capf{50%{box-shadow:inset 0 5px 12px #000b, 0 0 0 3px #ff6f91, 0 0 22px #ff6f91}}
+.mg .stones{position:absolute;inset:8px 44px 8px 16px;pointer-events:none}
+.mg .mine .stones{inset:8px 16px 8px 44px}
+.mg .st{position:absolute;width:14px;height:14px;border-radius:50%;box-shadow:inset -2px -3px 3px #0006, inset 2px 2px 2px #ffffff66, 0 1px 2px #0008}
+.mg .store .stones{inset:10px 60px 10px 120px}
+.mg .store.mine .stones{inset:10px 110px 10px 60px}
+.mg .cnt{position:absolute;right:10px;top:50%;transform:translateY(-50%);min-width:26px;height:26px;padding:0 6px;border-radius:13px;
+  background:#000a;color:#fff;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums}
+.mg .mine .cnt{left:10px;right:auto}
+.mg .store .cnt{font-size:17px;height:30px;min-width:34px;border-radius:15px}
+.mg .store .lb{position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:12px;font-weight:800;opacity:.85}
+.mg .store.mine .lb{left:auto;right:14px}
+.mg .store.mine{box-shadow:inset 0 5px 12px #000b, 0 0 0 2px color-mix(in srgb,var(--me) 60%,transparent)}
+.mg .hand{position:absolute;width:18px;height:18px;border-radius:50%;z-index:5;pointer-events:none;transition:left .16s ease, top .16s ease;
+  background:radial-gradient(circle at 35% 30%,#fff 0 12%,#ffd166 45%,#c48a1a);box-shadow:0 4px 10px #000a, 0 0 12px #ffd166}
+.mg .bump{animation:bump .22s ease}
+@keyframes bump{50%{transform:scale(1.35)}}
+.mg .colh{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin:0 6px 6px;font-weight:700}
+.mg .msg{text-align:center;color:var(--acc2);font-size:14px;min-height:20px;margin-top:10px;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const other = r => r==="host" ? "guest" : "host";
+/* board: 0..5 host pits, 6 host treasury, 7..12 guest pits, 13 guest treasury (counter-clockwise order) */
+const STORE = { host:6, guest:13 };
+const pitsOf = r => r==="host" ? [0,1,2,3,4,5] : [7,8,9,10,11,12];
+const ownPit = (r,p) => r==="host" ? p>=0 && p<=5 : p>=7 && p<=12;
+function sow(b0, side, i){
+  const b=b0.slice(), S=STORE[side], O=STORE[other(side)], path=[];
+  let n=b[i], p=i; b[i]=0;
+  if(n===1){ p=(p+1)%14; b[p]++; path.push(p); }
+  else { b[i]=1; path.push(i); n--; while(n>0){ p=(p+1)%14; if(p===O) continue; b[p]++; path.push(p); n--; } }
+  let extra = p===S, cap=null;
+  if(!extra){
+    if(ownPit(side,p) && b[p]===1 && b[12-p]>0){ cap=[p,12-p]; b[S]+=b[12-p]+1; b[p]=0; b[12-p]=0; }
+    else if(ownPit(other(side),p) && b[p]%2===0){ cap=[p]; b[S]+=b[p]; b[p]=0; }
+  }
+  let over=false;
+  const empty = r => pitsOf(r).every(q=>!b[q]);
+  if(empty(side)){ over=true; for(const q of pitsOf(other(side))){ b[S]+=b[q]; b[q]=0; } }
+  else if(empty(other(side))){ over=true; for(const q of pitsOf(side)){ b[O]+=b[q]; b[q]=0; } }
+  return { b, extra, cap, over, last:p, path };
+}
+/* robot: alpha-beta, extra turns keep the same player */
+function search(b, turn, me, depth, a, bt){
+  if(depth===0) return b[STORE[me]]-b[STORE[other(me)]] + 0.15*(pitsOf(me).reduce((s,q)=>s+b[q],0)-pitsOf(other(me)).reduce((s,q)=>s+b[q],0));
+  const max = turn===me; let best = max ? -1e9 : 1e9;
+  for(const i of pitsOf(turn)){ if(!b[i]) continue;
+    const r=sow(b,turn,i);
+    const v = r.over ? (r.b[STORE[me]]-r.b[STORE[other(me)]])*10 : search(r.b, r.extra?turn:other(turn), me, depth-1, a, bt);
+    if(max){ if(v>best) best=v; if(best>a) a=best; } else { if(v<best) best=v; if(best<bt) bt=best; }
+    if(a>=bt) break;
+  }
+  return best;
+}
+function botPick(b, me, lvl){
+  const opts=pitsOf(me).filter(i=>b[i]); if(!opts.length) return null;
+  if(lvl==="kolay" && Math.random()<.45) return opts[Math.floor(Math.random()*opts.length)];
+  const depth = lvl==="kolay" ? 1 : lvl==="orta" ? 3 : 7;
+  let best=[], bv=-1e9;
+  for(const i of opts){ const r=sow(b,me,i);
+    const v = r.over ? (r.b[STORE[me]]-r.b[STORE[other(me)]])*10 : search(r.b, r.extra?me:other(me), me, depth-1, -1e9, 1e9);
+    if(v>bv+1e-9){ bv=v; best=[i]; } else if(Math.abs(v-bv)<1e-9) best.push(i); }
+  return best[Math.floor(Math.random()*best.length)];
+}
+
+/* ===== view ===== */
+const COLORS=["#ff6f91","#5fb8ff","#ffd166","#4fd1a5","#c77dff","#ff9f5a","#f4f0ff","#7ee0ff"];
+function rnd(seed){ let x=Math.sin(seed*999.13)*43758.5453; return x-Math.floor(x); }
+let V=null;    // { el, role, nodes[14], shown:[], mv, anim }
+function build(R, el){
+  el.innerHTML="";
+  const me=R.role, op=other(me), off = me==="host" ? 0 : 7;
+  const w=document.createElement("div"); w.className="mg"; el.appendChild(w);
+  const turn=document.createElement("div"); turn.className="turn"; w.appendChild(turn);
+  const sc=document.createElement("div"); sc.className="score"; w.appendChild(sc);
+  const ch=document.createElement("div"); ch.className="colh"; w.appendChild(ch);
+  const bd=document.createElement("div"); bd.className="board"; w.appendChild(bd);
+  bd.style.setProperty("--me", me==="host" ? "var(--p1)" : "var(--p2)");
+  const msg=document.createElement("div"); msg.className="msg"; w.appendChild(msg);
+  const nodes=[];
+  const mk=(real, cls)=>{ const d=document.createElement("div"); d.className=cls; const s=document.createElement("div"); s.className="stones"; const c=document.createElement("div"); c.className="cnt";
+    d.append(s,c); nodes[real]=d; return d; };
+  // top: opponent store; rows: my pit (left, top→bottom), opposite pit (right); bottom: my store
+  const ts=mk(STORE[op],"store theirs"); const tl=document.createElement("span"); tl.className="lb"; ts.appendChild(tl); bd.appendChild(ts);
+  for(let k=0;k<6;k++){
+    const mine=(k+off)%14, theirs=12-mine;
+    const a=mk(mine,"pit mine"); a.dataset.p=mine; a.addEventListener("click",()=>tap(R, mine)); bd.appendChild(a);
+    bd.appendChild(mk(theirs,"pit theirs"));
+  }
+  const ms=mk(STORE[me],"store mine"); const ml=document.createElement("span"); ml.className="lb"; ms.appendChild(ml); bd.appendChild(ms);
+  const hand=document.createElement("div"); hand.className="hand hidden"; bd.appendChild(hand);
+  V={ el, w, role:me, round:R.round, turn, sc, ch, bd, msg, nodes, hand, tl, ml, shown:null, mv:-1, anim:false, hist:{} };
+}
+function tap(R, p){
+  const g=R.state; if(!g || V.anim || g.over || g.turn!==R.role || !g.b[p]) return;
+  R.act({ p }); R.buzz(15);
+}
+function drawPit(i, n, bump){
+  const d=V.nodes[i], s=d.firstChild, c=d.children[1];
+  const isStore = i===6 || i===13, max = isStore ? 30 : 14;
+  const have=s.children.length, want=Math.min(n,max);
+  const W=s.clientWidth, H=s.clientHeight;
+  while(s.children.length>want) s.lastChild.remove();
+  for(let k=s.children.length;k<want;k++){
+    const st=document.createElement("div"); st.className="st";
+    const r1=rnd(i*101+k*7+1), r2=rnd(i*53+k*13+2);
+    st.style.left=Math.round(r1*Math.max(W-14,4))+"px"; st.style.top=Math.round(r2*Math.max(H-14,4))+"px";
+    st.style.background="radial-gradient(circle at 35% 30%,#ffffffcc 0 12%,"+COLORS[(i*3+k)%COLORS.length]+" 50%)";
+    s.appendChild(st);
+  }
+  c.textContent=n;
+  if(bump && n>have){ c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump"); }
+}
+function centerOf(i){ const d=V.nodes[i], b=V.bd.getBoundingClientRect(), r=d.getBoundingClientRect(); return [r.left-b.left+r.width/2-9, r.top-b.top+r.height/2-9]; }
+function showBoard(b){ for(let i=0;i<14;i++) drawPit(i,b[i],false); V.shown=b.slice(); }
+function animate(R, g){
+  V.mv=g.mv; const L=g.last, prev=V.shown.slice();
+  const sim=sow(prev, L.by, L.p);
+  V.anim=true; paintControls(R);
+  const step = Math.max(90, Math.min(230, 1800/sim.path.length));
+  const cur=prev.slice(); cur[L.p]=0; drawPit(L.p,0,false);
+  V.nodes[L.p].classList.add("hl");
+  const h=V.hand; h.classList.remove("hidden"); h.style.transition="none";
+  let [x,y]=centerOf(L.p); h.style.left=x+"px"; h.style.top=y+"px"; void h.offsetWidth; h.style.transition="";
+  let k=0;
+  const tick=()=>{
+    if(V.round!==R.round || !V.anim) return;
+    if(k<sim.path.length){
+      const p=sim.path[k++]; [x,y]=centerOf(p); h.style.left=x+"px"; h.style.top=y+"px";
+      setTimeout(()=>{ cur[p]++; drawPit(p,cur[p],true); setTimeout(tick, step*0.35); }, step*0.65);
+      return;
+    }
+    h.classList.add("hidden");
+    V.nodes[L.p].classList.remove("hl");
+    if(sim.cap){ const S=STORE[L.by]; sim.cap.concat([S]).forEach(i=>{ V.nodes[i].classList.remove("cap"); void V.nodes[i].offsetWidth; V.nodes[i].classList.add("cap"); });
+      R.buzz([30,30,30]); }
+    setTimeout(()=>{ if(V.round!==R.round) return; V.anim=false; showBoard(g.b); V.mv=g.mv;
+      const nx=V.hist[V.mv+1]; if(nx && nx.last){ V.mv=nx.mv-1; animate(R,nx); } else sync(R); }, sim.cap||sim.over ? 650 : 120);
+  };
+  setTimeout(tick, 120);
+}
+function sync(R){
+  const g=R.state;
+  V.hist[g.mv]=g;
+  if(V.anim){ paintControls(R); return; }
+  if(V.shown && g.last && g.mv===V.mv+1){ animate(R,g); return; }
+  V.mv=g.mv; showBoard(g.b); paintControls(R);
+}
+function paintControls(R){
+  const g=R.state, me=R.role, op=other(me);
+  const mine = !g.over && g.turn===me;
+  V.turn.className="turn "+(mine?"me":"them");
+  V.turn.textContent = g.over ? "Oyun bitti" : V.anim ? (g.last && g.last.by===me ? "Taşlar dağılıyor…" : R.oppName+" oynuyor…") : mine ? (g.extra ? "Hazineye düştü — tekrar oyna!" : "Sıra sende — bir kuyu seç") : "Sıra "+R.loc(R.nameOf(g.turn));
+  V.sc.innerHTML="";
+  const sp=r=>{ const s=document.createElement("div"); s.className="sp "+r+(g.turn===r&&!g.over?" now":""); s.innerHTML='<span class="nm"></span><b></b>';
+    s.querySelector(".nm").textContent=R.nameOf(r); s.querySelector("b").textContent=(V.anim?V.shown:g.b)[STORE[r]]; return s; };
+  const d=document.createElement("span"); d.className="dash"; d.textContent=g.wins.host+g.wins.guest ? "Galibiyet "+g.wins.host+"–"+g.wins.guest : "hazine";
+  V.sc.append(sp("host"), d, sp("guest"));
+  V.ch.innerHTML=""; const a=document.createElement("span"), b=document.createElement("span");
+  a.textContent="⬇ Senin kuyuların"; a.style.color = me==="host"?"var(--p1)":"var(--p2)"; b.textContent=R.gen(R.oppName)+" kuyuları ⬆"; b.style.color = op==="host"?"var(--p1)":"var(--p2)";
+  V.ch.append(a,b);
+  V.tl.textContent=R.gen(R.oppName)+" hazinesi"; V.ml.textContent="Hazinen"; V.tl.style.color= op==="host"?"var(--p1)":"var(--p2)"; V.ml.style.color= me==="host"?"var(--p1)":"var(--p2)";
+  for(const i of pitsOf(me)){ const n=V.nodes[i]; n.classList.toggle("can", mine && !V.anim && g.b[i]>0); n.classList.toggle("last", !V.anim && g.last && g.last.p===i && false); }
+  V.msg.textContent = V.anim ? "" : (g.note||"");
+}
+
+Room.mount({
+  id: "mangala",
+  title: "Mangala",
+  icon: "🥜",
+  tagline: "Geleneksel Türk zeka oyunu. Taşları dağıt, hazineni doldur!",
+  rules: [
+    "Her oyuncunun 6 kuyusu ve bir hazinesi var; her kuyuda 4 taş ile başlanır.",
+    "Kendi kuyundan birini seç: ilk taş aynı kuyuya bırakılır, diğerleri saat yönünün tersine birer birer dağıtılır. Kuyuda tek taş varsa yandaki kuyuya geçer.",
+    "Son taş kendi hazinene düşerse bir kez daha oynarsın.",
+    "Son taş rakip kuyusundaki taş sayısını çift yaparsa o taşların hepsi senin olur.",
+    "Son taş kendi boş kuyuna düşerse ve karşı kuyuda taş varsa, ikisini birden alırsın.",
+    "Bir tarafın kuyuları boşalınca oyun biter; taşları ilk biten oyuncu rakibin kuyularındaki taşları da alır. 48 taştan çoğunu toplayan kazanır."
+  ],
+  init(R){
+    const prev=R.state;
+    const b=Array(14).fill(4); b[6]=0; b[13]=0;
+    return { b, turn:R.starter, mv:0, last:null, extra:false, over:false, note:"", wins: prev && prev.wins || {host:0,guest:0} };
+  },
+  turnOf(g){ return g && !g.over ? g.turn : null; },
+  onRound(){ if(V) V.mv=-1, V.shown=null, V.anim=false; },
+  bot(R){
+    const g=R.state; if(!g || g.over || g.turn!==R.role) return null;
+    const p=botPick(g.b, R.role, R.botLevel); return p==null ? null : { p };
+  },
+  onAction(R, by, a){
+    const g=JSON.parse(JSON.stringify(R.state));
+    if(g.over || g.turn!==by || !a) return;
+    const p=a.p; if(!Number.isInteger(p) || !ownPit(by,p) || !g.b[p]) return;
+    const r=sow(g.b, by, p);
+    g.b=r.b; g.mv++; g.last={ p, by }; g.extra=r.extra && !r.over;
+    const nm=R.nameOf(by);
+    g.note = r.extra ? nm+" hazineye düşürdü, tekrar oynuyor." : r.cap ? (r.cap.length===2 ? nm+" boş kuyuya düşürüp karşıdakileri aldı!" : nm+" çift yaptı, taşları aldı!") : "";
+    if(r.over){
+      g.over=true;
+      const h=g.b[6], q=g.b[13], w = h>q ? "host" : q>h ? "guest" : null;
+      if(w) g.wins[w]++;
+      g.note="Bir taraf boşaldı, kalan taşlar hazineye.";
+      R.setState(g);
+      const ms = 400 + r.path.length*240 + 1200;
+      setTimeout(()=>{ if(!R.ended) R.end({ winner:w, text:"Hazineler: "+R.nameOf("host")+" "+h+" – "+q+" "+R.nameOf("guest") }); }, ms);
+      return;
+    }
+    if(!r.extra) g.turn=other(by);
+    R.setState(g);
+  },
+  render(R, el){
+    const g=R.state; if(!g) return;
+    if(!V || V.el!==el || !el.contains(V.w) || V.role!==R.role || V.round!==R.round){ build(R, el); requestAnimationFrame(()=>sync(R)); return; }
+    sync(R);
+  }
+});
+})();
+</script>
+</body>
+</html>

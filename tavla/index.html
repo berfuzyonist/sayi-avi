@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Tavla</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.tv{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.tv .score{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px;flex-wrap:wrap}
+.tv .sp{display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:14px;background:#0003;border:1px solid var(--line);font-weight:800;transition:border-color .3s, box-shadow .3s}
+.tv .sp.now{border-color:currentColor;box-shadow:0 0 16px -4px currentColor}
+.tv .sp.host{color:var(--p1)} .tv .sp.guest{color:var(--p2)}
+.tv .sp b{font-size:20px;color:var(--text);font-variant-numeric:tabular-nums}
+.tv .sp .nm{max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.tv .sp small{color:var(--mute);font-weight:600;font-size:12px}
+.tv .dash{color:var(--mute);font-weight:700;font-size:13px}
+.tv .chk{display:inline-block;width:16px;height:16px;border-radius:50%;flex:none}
+.tv .chk.host{background:radial-gradient(circle at 35% 30%,#fff 0 10%,#ffd9e3 35%,#f2a7bb 80%,#c97a90)}
+.tv .chk.guest{background:radial-gradient(circle at 35% 30%,#d6eeff 0 10%,#4d93d6 40%,#245a9a 85%,#173c6b)}
+.tv .boardwrap{position:relative;border-radius:16px;box-shadow:0 16px 36px #000a;overflow:hidden;background:#3b2414}
+.tv svg{display:block;width:100%;height:auto}
+.tv .hit{cursor:pointer}
+.tv .ctl{display:flex;gap:10px;margin-top:12px}
+.tv .ctl .btn{margin-top:0}
+.tv .ctl .btn.undo{flex:0 0 34%}
+.tv .info{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:10px;padding:0 4px}
+.tv .msg{text-align:center;color:var(--acc2);font-size:14px;min-height:20px;margin-top:8px;font-weight:600}
+.tv .over{background:linear-gradient(135deg,#ffb86b22,#ff6f9122);border:1px solid var(--acc2);border-radius:16px;padding:14px;text-align:center;margin-top:12px}
+.tv .over b{font-size:18px}
+.tv .turn .chk{vertical-align:-2px;margin-right:6px}
+@keyframes mv{from{transform:translate(var(--dx),var(--dy))}to{transform:translate(0,0)}}
+.tv .arr{animation:mv .38s cubic-bezier(.3,.7,.3,1) both}
+@keyframes roll{0%{transform:rotate(-200deg) scale(.4);opacity:0}70%{transform:rotate(12deg) scale(1.1);opacity:1}100%{transform:rotate(0) scale(1)}}
+.tv .die{transform-box:fill-box;transform-origin:center}
+.tv .die.rl{animation:roll .5s ease-out both}
+@keyframes pulse2{0%,100%{opacity:.55}50%{opacity:1}}
+.tv .dst{animation:pulse2 1s ease-in-out infinite}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const other = r => r==="host" ? "guest" : "host";
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/* ===== board model =====
+ * pts[24]: absolute points, >0 host checkers, <0 guest checkers. Host moves idx 23 → 0 (home idx 0..5),
+ * guest moves idx 0 → 23 (home idx 18..23).
+ * Relative coordinates of a player r: p = 1..24 (24 = farthest from home), 25 = bar, 0 = borne off.
+ */
+function initPts(){ const p=Array(24).fill(0); p[23]=2; p[12]=5; p[7]=3; p[5]=5; p[0]=-2; p[11]=-5; p[16]=-3; p[18]=-5; return p; }
+const relToIdx = (r,p) => r==="host" ? p-1 : 24-p;
+const idxToRel = (r,i) => r==="host" ? i+1 : 24-i;
+function relPos(g, r){            // { m: my counts by rel point (0 off, 25 bar), o: opp counts at my points (o[0] = opp bar) }
+  const m=Array(26).fill(0), o=Array(26).fill(0), s = r==="host" ? 1 : -1;
+  for(let i=0;i<24;i++){ const v=g.pts[i]*s, p=idxToRel(r,i); if(v>0) m[p]=v; else if(v<0) o[p]=-v; }
+  m[25]=g.bar[r]; m[0]=g.off[r]; o[0]=g.bar[other(r)];
+  return { m, o };
+}
+function canBear(m){ if(m[25]) return false; for(let p=7;p<=24;p++) if(m[p]) return false; return true; }
+function movesFor(pos, d){
+  const m=pos.m, o=pos.o, res=[];
+  if(m[25]>0){ const t=25-d; if(o[t]<2) res.push([25,t]); return res; }
+  const bear=canBear(m);
+  for(let p=24;p>=1;p--){ if(!m[p]) continue; const t=p-d;
+    if(t>=1){ if(o[t]<2) res.push([p,t]); }
+    else if(bear){ if(t===0) res.push([p,0]); else { let hi=false; for(let q=p+1;q<=6;q++) if(m[q]){ hi=true; break; } if(!hi) res.push([p,0]); } }
+  }
+  return res;
+}
+function applyRel(pos, f, t){ const m=pos.m.slice(), o=pos.o.slice(); m[f]--; if(t===0) m[0]++; else { if(o[t]===1){ o[t]=0; o[0]++; } m[t]++; } return { m, o }; }
+const key = (pos, dice) => pos.m.join(",")+"|"+pos.o.join(",")+"|"+dice.slice().sort().join("");
+function maxDepth(pos, dice, memo){
+  if(!dice.length) return 0;
+  const k=key(pos,dice); if(memo.has(k)) return memo.get(k);
+  let best=0; const tried=new Set();
+  for(let i=0;i<dice.length && best<dice.length;i++){ const d=dice[i]; if(tried.has(d)) continue; tried.add(d);
+    const rest=dice.slice(0,i).concat(dice.slice(i+1));
+    for(const [f,t] of movesFor(pos,d)){ const v=1+maxDepth(applyRel(pos,f,t),rest,memo); if(v>best) best=v; if(best===dice.length) break; }
+  }
+  memo.set(k,best); return best;
+}
+// legal single moves now: [{f,t,d}] that begin a maximal sequence (and the higher-die rule)
+function legalMoves(pos, dice){
+  const memo=new Map(), full=maxDepth(pos,dice,memo); if(!full) return [];
+  let out=[]; const tried=new Set();
+  for(let i=0;i<dice.length;i++){ const d=dice[i]; if(tried.has(d)) continue; tried.add(d);
+    const rest=dice.slice(0,i).concat(dice.slice(i+1));
+    for(const [f,t] of movesFor(pos,d)) if(1+maxDepth(applyRel(pos,f,t),rest,memo)===full) out.push({f,t,d});
+  }
+  if(full===1 && dice.length===2 && dice[0]!==dice[1]){ const hi=Math.max(dice[0],dice[1]); if(out.some(x=>x.d===hi)) out=out.filter(x=>x.d===hi); }
+  return out;
+}
+// all distinct end positions of a full turn (for the robot)
+function turnLeaves(pos, dice){
+  const memo=new Map(), full=maxDepth(pos,dice,memo); const leaves=new Map(), seen=new Set();
+  if(!full) return [{ path:[], pos }];
+  const first = legalMoves(pos,dice);
+  function rec(pos, dice, path){
+    if(path.length===full){ const k=pos.m.join(",")+"|"+pos.o.join(","); if(!leaves.has(k)) leaves.set(k,{path,pos}); return; }
+    const k=key(pos,dice); if(seen.has(k)) return; seen.add(k);
+    const tried=new Set();
+    for(let i=0;i<dice.length;i++){ const d=dice[i]; if(tried.has(d)) continue; tried.add(d);
+      const rest=dice.slice(0,i).concat(dice.slice(i+1));
+      for(const [f,t] of movesFor(pos,d)){ const np=applyRel(pos,f,t); if(1+path.length+maxDepth(np,rest,memo)===full) rec(np,rest,path.concat([[f,t]])); }
+    }
+  }
+  for(const mv of first){ const i=dice.indexOf(mv.d); const rest=dice.slice(0,i).concat(dice.slice(i+1)); rec(applyRel(pos,mv.f,mv.t), rest, [[mv.f,mv.t]]); }
+  return [...leaves.values()];
+}
+function pips(pos){ let s=pos.m[25]*25; for(let p=1;p<=24;p++) s+=p*pos.m[p]; return s; }
+function oppPips(pos){ let s=pos.o[0]*25; for(let p=1;p<=24;p++) s+=(25-p)*pos.o[p]; return s; }
+
+/* ===== robot evaluation (position after the robot's move, opponent to roll) ===== */
+const ROLLS=[]; for(let a=1;a<=6;a++) for(let b=1;b<=6;b++) ROLLS.push([a,b]);
+function shots(pos, p){       // how many of 36 rolls let the opponent hit my blot at p (blocking roughly ignored)
+  const ds=[]; if(pos.o[0]) ds.push(p); for(let q=1;q<p;q++) if(pos.o[q]) ds.push(p-q);
+  if(!ds.length) return 0;
+  let n=0;
+  for(const [a,b] of ROLLS){
+    const reach = a===b ? [a,2*a,3*a,4*a] : [a,b,a+b];
+    if(ds.some(d=>reach.includes(d))) n++;
+  }
+  return n;
+}
+const PV=[0,1.5,2.5,3.5,5,6,5.5,5,2.5,2,1.5,1,1,1,1,1,1,1,1.5,2,2,2,2,2,2];   // value of a made point by rel position
+function evalPos(pos, lvl){
+  const m=pos.m, o=pos.o;
+  let myBack=0; for(let p=25;p>=1;p--) if(m[p]){ myBack=p; break; }
+  let opBack=25; if(!o[0]) { for(let p=1;p<=24;p++) if(o[p]){ opBack=p; break; } } else opBack=0;
+  const race = oppPips(pos) - pips(pos);
+  if(myBack < opBack || myBack===0){                     // no contact: pure race / bear-off
+    let s = race*1.2 + m[0]*4; for(let p=1;p<=6;p++) if(m[p]>3) s-=(m[p]-3)*0.3; return s;
+  }
+  let s = race*0.35 + m[0]*2.5;
+  let homeMade=0, run=0, bestRun=0;
+  for(let p=1;p<=24;p++){
+    if(m[p]>=2){ s+=PV[p]*(lvl==="zor"?1.3:1); if(p<=6) homeMade++; run++; bestRun=Math.max(bestRun,run); }
+    else run=0;
+    if(m[p]>4) s-=(m[p]-4)*0.6;
+  }
+  s += bestRun*bestRun*0.7;
+  s += o[0]*(6 + homeMade*2.2);                         // opponent checkers on the bar
+  for(let p=1;p<=24;p++) if(m[p]===1){
+    const sh = lvl==="kolay" ? 0 : shots(pos,p);
+    const loss = 4 + (25-p)*0.35 + (p<=6 ? 2 : 0);
+    s -= sh/36 * loss * (lvl==="zor" ? 2.2 : 1.6);
+  }
+  if(m[25]) s -= m[25]*5;
+  return s;
+}
+let botPlan=null;
+function botChoose(g, r, lvl){
+  const pos=relPos(g,r), leaves=turnLeaves(pos, g.left);
+  if(!leaves.length || !leaves[0].path.length) return null;
+  if(lvl==="kolay" && Math.random()<.5) return leaves[Math.floor(Math.random()*leaves.length)].path;
+  let best=null, bv=-1e9;
+  const noise = lvl==="kolay" ? 9 : lvl==="orta" ? 2.2 : 0;
+  for(const L of leaves){ const v=evalPos(L.pos,lvl)+Math.random()*noise; if(v>bv){ bv=v; best=L; } }
+  return best.path;
+}
+
+/* ===== game state helpers ===== */
+function newBoard(g, first){
+  g.pts=initPts(); g.bar={host:0,guest:0}; g.off={host:0,guest:0};
+  g.turn=first; g.phase="roll"; g.dice=null; g.left=[]; g.mv=[]; g.snap=null; g.msg="";
+}
+function applyAbs(g, r, f, t){
+  const s = r==="host" ? 1 : -1;
+  if(f===25) g.bar[r]--; else g.pts[relToIdx(r,f)] -= s;
+  if(t===0) g.off[r]++;
+  else { const i=relToIdx(r,t); let hit=false; if(g.pts[i]*s===-1){ g.pts[i]=0; g.bar[other(r)]++; hit=true; } g.pts[i]+=s; return hit; }
+  return false;
+}
+const scoreText = (R,g) => R.nameOf("host")+" "+g.score.host+" – "+g.score.guest+" "+R.nameOf("guest");
+
+/* ===== local UI ===== */
+let sel=null, lastAnim=-1, lastRollAnim=-1;
+
+Room.mount({
+  id: "tavla",
+  title: "Tavla",
+  icon: "🎲",
+  tagline: "Klasik Türk tavlası. Pulları topla, rakibini mars et!",
+  rules: [
+    "Zarı at, pullarını zardaki sayılar kadar ilerlet; çift gelirse dört kez oynarsın.",
+    "Her iki zarı da oynamak zorunludur; yalnız biri oynanabiliyorsa büyük olanı oynanır.",
+    "Tek pulun (açık pul) üstüne gelen onu kırar; kırık pul önce rakibin evinden oyuna girmelidir.",
+    "Bütün pulların evine (sağ alt) gelince toplamaya başlarsın; ilk 15 pulunu toplayan eli alır.",
+    "Rakip hiç pul toplayamadan biterse mars olur ve el 2 puan sayılır."
+  ],
+  setup: [{ key:"target", label:"Oyun", choices:[[1,"Tek oyun"],[3,"3 puana"],[5,"5 puana"]], def:1 }],
+  init(R){
+    const prev=R.state;
+    const g={ target: R.settings.target||1, score:{host:0,guest:0}, wins: prev && prev.wins || {host:0,guest:0}, hand:1, rn:0, an:0, lm:null };
+    newBoard(g, R.starter);
+    return g;
+  },
+  turnOf(g){ return g && (g.phase==="roll"||g.phase==="move"||g.phase==="done") ? g.turn : null; },
+  onRound(){ sel=null; botPlan=null; },
+
+  bot(R){
+    const g=R.state, me=R.role; if(!g) return null;
+    if(g.phase==="over") return g.fin || Math.random()<.5 ? null : { next:1 };
+    if(g.turn!==me) return null;
+    if(g.phase==="roll"){ botPlan=null; return { roll:1 }; }
+    if(g.phase==="done") return { end:1 };
+    if(g.phase!=="move") return null;
+    const step=g.mv.length, tag=g.rn;
+    if(!botPlan || botPlan.tag!==tag || botPlan.step!==step){
+      const path=botChoose(g, me, R.botLevel); if(!path) return null;
+      botPlan={ tag, step, path, i:0 };
+    }
+    const mv=botPlan.path[botPlan.i]; if(!mv){ botPlan=null; return null; }
+    botPlan.i++; botPlan.step++;
+    return { from: mv[0], to: mv[1] };
+  },
+
+  onAction(R, by, a){
+    if(!a || typeof a!=="object") return;
+    const g=clone(R.state);
+    if(a.next){
+      if(g.phase!=="over" || g.fin) return;
+      g.hand++; newBoard(g, g.nextFirst || R.starter); R.setState(g); return;
+    }
+    if(g.turn!==by) return;
+    if(a.roll){
+      if(g.phase!=="roll") return;
+      const d1=1+Math.floor(Math.random()*6), d2=1+Math.floor(Math.random()*6);
+      g.dice=[d1,d2]; g.left = d1===d2 ? [d1,d1,d1,d1] : [d1,d2]; g.rn++; g.mv=[];
+      g.snap={ pts:g.pts.slice(), bar:clone(g.bar), off:clone(g.off) }; g.msg="";
+      if(!legalMoves(relPos(g,by), g.left).length){
+        g.msg = R.nameOf(by)+" "+d1+"-"+d2+" attı, oynayacak hamlesi yok.";
+        g.turn=other(by); g.phase="roll"; g.left=[]; g.snap=null;
+      } else g.phase="move";
+      R.setState(g); return;
+    }
+    if(a.undo){
+      if((g.phase!=="move" && g.phase!=="done") || !g.mv.length || !g.snap) return;
+      g.pts=g.snap.pts.slice(); g.bar=clone(g.snap.bar); g.off=clone(g.snap.off);
+      g.left = g.dice[0]===g.dice[1] ? [g.dice[0],g.dice[0],g.dice[0],g.dice[0]] : g.dice.slice();
+      g.mv=[]; g.phase="move"; g.lm=null; R.setState(g); return;
+    }
+    if(a.end){
+      if(g.phase!=="done") return;
+      g.turn=other(by); g.phase="roll"; g.left=[]; g.mv=[]; g.snap=null; g.msg="";
+      R.setState(g); return;
+    }
+    if(g.phase!=="move") return;
+    const f=a.from, t=a.to;
+    if(!Number.isInteger(f) || !Number.isInteger(t)) return;
+    const opts=legalMoves(relPos(g,by), g.left).filter(x=>x.f===f && x.t===t);
+    if(!opts.length) return;
+    const d=Math.min(...opts.map(x=>x.d));
+    const hit=applyAbs(g, by, f, t);
+    g.left.splice(g.left.indexOf(d),1);
+    g.mv.push([f,t,hit?1:0]); g.an++; g.lm={ r:by, f, t, n:g.an, hit:hit?1:0 };
+    if(g.off[by]===15){
+      const lose=other(by), mars = g.off[lose]===0, pts = mars ? 2 : 1;
+      g.phase="over"; g.left=[]; g.snap=null; g.fin=0;
+      if(g.target===1){
+        g.fin=1;
+        g.wins[by]++; R.setState(g);
+        setTimeout(()=>{ if(!R.ended) R.end({ winner:by, text:(mars?"Mars! 🎉 ":"")+"Galibiyetler: "+R.nameOf("host")+" "+g.wins.host+" – "+g.wins.guest+" "+R.nameOf("guest") }); }, 900);
+        return;
+      }
+      g.score[by]+=pts;
+      if(g.score[by]>=g.target){
+        g.fin=1; g.wins[by]++; R.setState(g);
+        setTimeout(()=>{ if(!R.ended) R.end({ winner:by, text:(mars?"Son el mars! ":"")+"Maç skoru: "+scoreText(R,g) }); }, 900);
+        return;
+      }
+      g.msg = R.nameOf(by)+" bu eli aldı"+(mars?" — MARS! (+2)":" (+1)");
+      g.nextFirst = by;
+      R.setState(g); return;
+    }
+    if(!g.left.length || !legalMoves(relPos(g,by), g.left).length) g.phase="done";
+    R.setState(g);
+  },
+
+  render(R, el){
+    const g=R.state; if(!g) return;
+    const me=R.role, op=R.other, mine = g.turn===me && (g.phase==="move"||g.phase==="roll"||g.phase==="done");
+    el.innerHTML="";
+    const wrap=document.createElement("div"); wrap.className="tv"; el.appendChild(wrap);
+    const pos=relPos(g, me);
+    const legal = g.turn===me && g.phase==="move" ? legalMoves(pos, g.left) : [];
+    if(sel!=null && !legal.some(x=>x.f===sel)) sel=null;
+    if(sel==null && legal.length && legal.every(x=>x.f===25)) sel=25;
+    // turn banner
+    const t=document.createElement("div");
+    t.className="turn "+(mine?"me":"them");
+    let tx;
+    if(g.phase==="over") tx="El bitti";
+    else if(!mine) tx="Sıra "+R.loc(R.nameOf(g.turn));
+    else if(g.phase==="roll") tx="Sıra sende — zar at!";
+    else if(g.phase==="done") tx="Hamlen bitti, sırayı ver";
+    else if(pos.m[25]) tx="Kırık pulunu oyuna sok";
+    else tx= sel==null ? "Oynatacağın pula dokun" : "Gideceği yere dokun";
+    t.innerHTML='<span class="chk '+(mine?me:g.turn)+'"></span>'; t.append(tx); wrap.appendChild(t);
+    // score
+    const sc=document.createElement("div"); sc.className="score";
+    const sp=r=>{ const s=document.createElement("div"); s.className="sp "+r+(g.turn===r && g.phase!=="over"?" now":"");
+      s.innerHTML='<span class="chk '+r+'"></span><span class="nm"></span><b></b>';
+      s.querySelector(".nm").textContent=R.nameOf(r); s.querySelector("b").textContent = g.target>1 ? g.score[r] : g.off[r]+"/15"; return s; };
+    sc.append(sp("host"));
+    const dash=document.createElement("span"); dash.className="dash"; dash.textContent = g.target>1 ? g.target+" puana" : "toplanan"; sc.append(dash, sp("guest"));
+    wrap.appendChild(sc);
+    // board
+    const bw=document.createElement("div"); bw.className="boardwrap"; wrap.appendChild(bw);
+    bw.innerHTML=drawBoard(g, me, pos, legal);
+    const svg=bw.querySelector("svg");
+    svg.querySelectorAll("[data-p]").forEach(n=>n.addEventListener("click",()=>{
+      const p=+n.dataset.p;
+      if(!legal.length) return;
+      if(sel!=null){
+        const tgt=legal.find(x=>x.f===sel && x.t===p);
+        if(tgt){ R.act({from:sel,to:p}); sel=null; R.buzz(15); return; }
+      }
+      if(legal.some(x=>x.f===p)){
+        // single destination or tap again → move straight away
+        const ds=[...new Set(legal.filter(x=>x.f===p).map(x=>x.t))];
+        if(sel===p && ds.length){ R.act({from:p,to:ds[0]}); sel=null; return; }
+        sel=p;
+      } else if(p!==25) sel=null;
+      R.render();
+    }));
+    // controls
+    const ctl=document.createElement("div"); ctl.className="ctl";
+    if(g.phase==="over"){
+      const o=document.createElement("div"); o.className="over";
+      const b=document.createElement("b"); b.textContent=g.msg; o.appendChild(b);
+      const p=document.createElement("div"); p.className="sub"; p.style.margin="6px 0 0"; p.textContent="Maç: "+scoreText(R,g)+" · "+g.target+" puana"; o.appendChild(p);
+      if(!R.ended && !g.fin){ const n=document.createElement("button"); n.className="btn"; n.textContent="Sonraki el ▶"; n.onclick=()=>R.act({next:1}); o.appendChild(n); }
+      wrap.appendChild(o);
+    } else if(mine){
+      if(g.phase==="roll"){ const b=document.createElement("button"); b.className="btn"; b.textContent="🎲 Zar at"; b.onclick=()=>{ R.act({roll:1}); R.buzz(20); }; ctl.appendChild(b); }
+      else {
+        const u=document.createElement("button"); u.className="btn sec undo"; u.textContent="↶ Geri al"; u.disabled=!g.mv.length; u.onclick=()=>{ sel=null; R.act({undo:1}); };
+        const e=document.createElement("button"); e.className="btn"; e.textContent= g.phase==="done" ? "✓ Sırayı ver" : "Hamle yap…"; e.disabled=g.phase!=="done"; e.onclick=()=>R.act({end:1});
+        ctl.append(u,e);
+      }
+      wrap.appendChild(ctl);
+    }
+    const msg=document.createElement("div"); msg.className="msg"; msg.textContent = g.phase!=="over" ? g.msg||"" : ""; wrap.appendChild(msg);
+    const inf=document.createElement("div"); inf.className="info";
+    const a1=document.createElement("span"); a1.textContent="Senin kalan: "+pips(pos);
+    const a2=document.createElement("span"); a2.textContent=R.gen(R.oppName)+" kalan: "+oppPips(pos);
+    inf.append(a1,a2); wrap.appendChild(inf);
+  }
+});
+
+/* ===== drawing ===== */
+const W=360, H=340, FR=8, CW=25, BAR=20, HALF=140, GAP=44, TRAY=24, RAD=11.5;
+const X0=FR, TX=FR+12*CW+BAR+FR;            // tray x
+function colOf(p){ return p<=12 ? 12-p : p-13; }
+function px(p){ const c=colOf(p); return X0 + c*CW + CW/2 + (c>=6 ? BAR : 0); }
+function stackY(p, k, n){                   // k-th checker (0 = edge) of n
+  const step = n>5 ? (HALF-2*RAD)/(n-1) : 2*RAD;
+  return p<=12 ? H-FR-RAD-k*step : FR+RAD+k*step;
+}
+function checker(cls, x, y, extra){ return '<g class="'+cls+'"'+(extra||"")+'><circle cx="'+x+'" cy="'+y+'" r="'+RAD+'" fill="url(#g'+cls.split(" ")[0]+')" stroke="#0007" stroke-width="1"/>'
+  +'<circle cx="'+x+'" cy="'+y+'" r="'+(RAD-4)+'" fill="none" stroke="#ffffff40" stroke-width="1"/></g>'; }
+function dieSvg(x, y, v, s, cls){
+  const P={1:[[.5,.5]],2:[[.25,.25],[.75,.75]],3:[[.25,.25],[.5,.5],[.75,.75]],4:[[.25,.25],[.75,.25],[.25,.75],[.75,.75]],
+    5:[[.25,.25],[.75,.25],[.5,.5],[.25,.75],[.75,.75]],6:[[.27,.22],[.73,.22],[.27,.5],[.73,.5],[.27,.78],[.73,.78]]}[v];
+  let o='<g class="die '+cls+'"><rect x="'+x+'" y="'+y+'" width="'+s+'" height="'+s+'" rx="'+(s*.2)+'" fill="url(#gdie)" stroke="#0006"/>';
+  for(const [a,b] of P) o+='<circle cx="'+(x+a*s)+'" cy="'+(y+b*s)+'" r="'+(s*.09)+'" fill="#2a1a12"/>';
+  return o+'</g>';
+}
+function drawBoard(g, me, pos, legal){
+  const op=other(me), canSel=new Set(legal.map(x=>x.f)), dests=new Set(sel!=null ? legal.filter(x=>x.f===sel).map(x=>x.t) : []);
+  let s='<svg viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg"><defs>'
+   +'<linearGradient id="gwood" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7a4a26"/><stop offset=".5" stop-color="#5c3519"/><stop offset="1" stop-color="#47280f"/></linearGradient>'
+   +'<linearGradient id="gfelt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9b07a"/><stop offset=".5" stop-color="#e8c896"/><stop offset="1" stop-color="#d4a870"/></linearGradient>'
+   +'<linearGradient id="gtA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8e2f1e"/><stop offset="1" stop-color="#b8472c"/></linearGradient>'
+   +'<linearGradient id="gtB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3c2a1e"/><stop offset="1" stop-color="#5a4030"/></linearGradient>'
+   +'<radialGradient id="ghost" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffffff"/><stop offset=".35" stop-color="#ffe0e8"/><stop offset=".85" stop-color="#f0a3b8"/><stop offset="1" stop-color="#c7778d"/></radialGradient>'
+   +'<radialGradient id="gguest" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#cfeaff"/><stop offset=".35" stop-color="#4f97da"/><stop offset=".85" stop-color="#235896"/><stop offset="1" stop-color="#163763"/></radialGradient>'
+   +'<linearGradient id="gdie" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fffdf7"/><stop offset="1" stop-color="#e9dfcc"/></linearGradient>'
+   +'<pattern id="grain" width="40" height="8" patternUnits="userSpaceOnUse"><path d="M0 4 Q10 1 20 4 T40 4" stroke="#00000018" fill="none"/></pattern>'
+   +'<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.2" flood-opacity=".45"/></filter>'
+   +'</defs>';
+  // frame + felt
+  s+='<rect width="'+W+'" height="'+H+'" fill="url(#gwood)"/><rect width="'+W+'" height="'+H+'" fill="url(#grain)"/>';
+  s+='<rect x="'+X0+'" y="'+FR+'" width="'+(6*CW)+'" height="'+(H-2*FR)+'" fill="url(#gfelt)" rx="3"/>';
+  s+='<rect x="'+(X0+6*CW+BAR)+'" y="'+FR+'" width="'+(6*CW)+'" height="'+(H-2*FR)+'" fill="url(#gfelt)" rx="3"/>';
+  s+='<rect x="'+(X0+6*CW)+'" y="'+FR+'" width="'+BAR+'" height="'+(H-2*FR)+'" fill="#4a2a12" stroke="#2c180a"/>';
+  s+='<rect x="'+TX+'" y="'+FR+'" width="'+(TRAY-4)+'" height="'+(H-2*FR)+'" fill="#2c180a" rx="4"/>';
+  s+='<line x1="'+TX+'" y1="'+(H/2)+'" x2="'+(TX+TRAY-4)+'" y2="'+(H/2)+'" stroke="#5c3519" stroke-width="2"/>';
+  // points
+  for(let p=1;p<=24;p++){
+    const x=px(p)-CW/2, top=p>12, y0=top?FR:H-FR, y1=top?FR+HALF:H-FR-HALF;
+    const fill = (p%2) ? "url(#gtA)" : "url(#gtB)";
+    s+='<path d="M'+(x+1)+' '+y0+' L'+(x+CW/2)+' '+y1+' L'+(x+CW-1)+' '+y0+' Z" fill="'+fill+'" opacity=".92"/>';
+    if(dests.has(p)) s+='<path class="dst" d="M'+(x+1)+' '+y0+' L'+(x+CW/2)+' '+y1+' L'+(x+CW-1)+' '+y0+' Z" fill="#4fd1a5" opacity=".8"/>';
+  }
+  // point numbers (my numbering) – tiny, on the gap
+  for(let p=1;p<=24;p++){ const y = p>12 ? FR+HALF+10 : H-FR-HALF-4; s+='<text x="'+px(p)+'" y="'+y+'" font-size="7.5" text-anchor="middle" fill="#5a3a20" opacity=".75" font-family="system-ui">'+p+'</text>'; }
+  // checkers on points
+  const lm = g.lm && g.lm.n!==lastAnim ? g.lm : null;
+  let animTarget=null;
+  if(lm){ const vt = lm.t===0 ? 0 : idxToRel(me, relToIdx(lm.r, lm.t)); animTarget = { owner: lm.r, p: lm.t===0 ? "off" : vt, from: lm.f===25 ? "bar" : idxToRel(me, relToIdx(lm.r, lm.f)) }; lastAnim=g.lm.n; }
+  const fromXY = (owner, f) => {
+    if(f==="bar"){ return [X0+6*CW+BAR/2, owner===me ? H/2+RAD+6 : H/2-RAD-6]; }
+    const n = (owner===me ? pos.m[f] : pos.o[f]) + 1; return [px(f), stackY(f, n-1, n)];
+  };
+  for(let p=1;p<=24;p++){
+    const n = pos.m[p] || pos.o[p]; if(!n) continue;
+    const owner = pos.m[p] ? me : op;
+    for(let k=0;k<n;k++){
+      const x=px(p), y=stackY(p,k,n), top=k===n-1;
+      let cls=owner, extra=' filter="url(#sh)"';
+      if(top && animTarget && animTarget.owner===owner && animTarget.p===p){ const [fx,fy]=fromXY(owner, animTarget.from); cls+=" arr"; extra+=' style="--dx:'+(fx-x)+'px;--dy:'+(fy-y)+'px"'; }
+      s+=checker(cls, x, y, extra);
+      if(top && owner===me && canSel.has(p)) s+='<circle cx="'+x+'" cy="'+y+'" r="'+(RAD+1.5)+'" fill="none" stroke="'+(sel===p?"#4fd1a5":"#ffd166")+'" stroke-width="'+(sel===p?3:2)+'"'+(sel===p?'':' class="dst"')+'/>';
+    }
+    if(n>5){ const y=stackY(p,n-1,n); s+='<text x="'+px(p)+'" y="'+(y+3.5)+'" font-size="10" font-weight="800" text-anchor="middle" fill="'+(owner==="host"?"#7a2c40":"#fff")+'" font-family="system-ui">'+n+'</text>'; }
+  }
+  // bar
+  const bx=X0+6*CW+BAR/2;
+  const drawBar=(owner,n,dir)=>{ for(let k=0;k<n;k++){ const y=H/2+dir*(RAD+6+k*(n>3?10:2*RAD)); let cls=owner, extra=' filter="url(#sh)"';
+      if(k===n-1 && owner!==me && animTarget && g.lm && g.lm.hit && false){} s+=checker(cls,bx,y,extra);
+      if(owner===me && k===n-1 && canSel.has(25)) s+='<circle cx="'+bx+'" cy="'+y+'" r="'+(RAD+1.5)+'" fill="none" stroke="'+(sel===25?"#4fd1a5":"#ffd166")+'" stroke-width="2.5"/>'; }
+    if(n>1){ const y=H/2+dir*(RAD+6+(n-1)*(n>3?10:2*RAD)); s+='<text x="'+bx+'" y="'+(y+3.5)+'" font-size="10" font-weight="800" text-anchor="middle" fill="'+(owner==="host"?"#7a2c40":"#fff")+'">'+n+'</text>'; } };
+  drawBar(me, pos.m[25], 1); drawBar(op, pos.o[0], -1);
+  // borne off (tray): mine bottom, opponent top
+  const offN = { [me]: g.off[me], [op]: g.off[op] };
+  for(const owner of [me,op]){ const n=offN[owner];
+    for(let k=0;k<n;k++){ const y = owner===me ? H-FR-4-k*8.6 : FR+4+k*8.6-6; s+='<rect x="'+(TX+2)+'" y="'+y+'" width="'+(TRAY-8)+'" height="6.5" rx="2" fill="url(#g'+owner+')" stroke="#0006" stroke-width=".6"/>'; } }
+  if(dests.has(0)) s+='<rect class="dst" x="'+TX+'" y="'+(H/2+2)+'" width="'+(TRAY-4)+'" height="'+(H/2-FR-2)+'" rx="4" fill="#4fd1a5" opacity=".55"/>';
+  // dice
+  if(g.dice){
+    const isMe = g.turn===me && g.phase!=="roll";
+    const shownBy = g.phase==="roll" ? other(g.turn) : g.turn;     // after a pass the dice belong to the previous player
+    const right = shownBy===me;
+    const cx = right ? X0+6*CW+BAR+3*CW : X0+3*CW, cy=H/2;
+    const dbl = g.dice[0]===g.dice[1], vals = dbl ? [g.dice[0],g.dice[0],g.dice[0],g.dice[0]] : g.dice.slice();
+    const sz = dbl ? 26 : 30, gap=6, tot=vals.length*sz+(vals.length-1)*gap;
+    const anim = g.rn!==lastRollAnim; lastRollAnim=g.rn;
+    // mark used dice
+    const left = g.phase==="roll" ? [] : g.left.slice();
+    const used = vals.map(v=>{ const i=left.indexOf(v); if(i>=0){ left.splice(i,1); return false; } return true; });
+    if(g.phase==="roll") used.fill(false);
+    vals.forEach((v,i)=>{ s+='<g opacity="'+(used[i] && g.phase!=="roll" ? .35 : (g.phase==="roll" ? .55 : 1))+'">'+dieSvg(cx-tot/2+i*(sz+gap), cy-sz/2, v, sz, anim?"rl":"")+'</g>'; });
+  }
+  // hit areas
+  for(let p=1;p<=24;p++){ const x=px(p)-CW/2, y=p>12?FR:H-FR-HALF; s+='<rect class="hit" data-p="'+p+'" x="'+x+'" y="'+y+'" width="'+CW+'" height="'+HALF+'" fill="transparent"/>'; }
+  s+='<rect class="hit" data-p="25" x="'+(X0+6*CW)+'" y="'+(H/2)+'" width="'+BAR+'" height="'+(H/2-FR)+'" fill="transparent"/>';
+  s+='<rect class="hit" data-p="0" x="'+TX+'" y="'+(H/2)+'" width="'+TRAY+'" height="'+(H/2-FR)+'" fill="transparent"/>';
+  return s+'</svg>';
+}
+})();
+</script>
+</body>
+</html>
