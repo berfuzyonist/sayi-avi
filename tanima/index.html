@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Beni Ne Kadar Tanıyorsun?</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.sb{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;font-weight:800}
+.sb .s{display:flex;flex-direction:column;align-items:center;min-width:0;flex:1}
+.sb .s small{font-size:12px;color:var(--mute);font-weight:600}
+.sb .s b{font-size:22px}
+.heart{flex:none;width:70px;height:70px;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  background:radial-gradient(circle at 30% 30%,#ff8fab,#ff6f91 60%,#d94a74);box-shadow:0 6px 24px #ff6f9155;color:#fff;font-size:12px;line-height:1.1}
+.heart b{font-size:19px}
+.role{border-radius:16px;padding:10px 14px;text-align:center;font-weight:800;margin-bottom:12px;font-size:15px}
+.role.me{background:linear-gradient(90deg,var(--acc),var(--acc2));color:#1a0f1f}
+.role.them{background:var(--card2);color:var(--text);border:1px solid var(--line)}
+.qcard{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:20px;padding:18px 16px;margin-bottom:12px;box-shadow:0 10px 30px #0005;animation:pop .3s ease;text-align:center}
+.qcard .who{font-size:13px;font-weight:700;margin-bottom:6px;display:block}
+.qt{font-size:20px;font-weight:800;line-height:1.35;margin:0}
+.hint{color:var(--mute);font-size:14px;margin-top:8px}
+.opts{display:grid;gap:10px}
+.opt{display:flex;align-items:center;gap:10px;background:var(--card2);border:2px solid var(--line);border-radius:16px;padding:14px;min-height:56px;width:100%;
+  font-size:17px;font-weight:700;color:var(--text);font-family:inherit;text-align:left;cursor:pointer;transition:transform .1s,border-color .2s,background .2s}
+.opt:active{transform:scale(.97)}
+.opt .tx{flex:1}
+.opt.sel{border-color:var(--acc2);background:linear-gradient(135deg,#ffb86b33,#ff6f9122)}
+.opt.dim{opacity:.45}
+.opt.ans{border-color:var(--ok);background:linear-gradient(135deg,#4fd1a544,#4fd1a514)}
+.opt.miss{border-color:#ff5d73;background:#ff5d7322}
+.opt[disabled]{cursor:default}
+.chip{font-size:12px;font-weight:800;padding:3px 8px;border-radius:999px;color:#1a0f1f;flex:none}
+.chip.host{background:var(--p1)}.chip.guest{background:var(--p2)}
+textarea.txt{width:100%;background:#0003;border:1px solid var(--line);color:var(--text);border-radius:14px;padding:13px 14px;font-size:17px;outline:none;font-family:inherit;resize:none;min-height:84px}
+textarea.txt:focus{border-color:var(--acc)}
+.wait{text-align:center;color:var(--mute);font-size:15px;margin:14px 0 0}
+.wait .dots::after{content:"";animation:dots 1.4s infinite}
+@keyframes dots{0%{content:""}33%{content:"."}66%{content:".."}100%{content:"..."}}
+.cmp{display:grid;gap:10px}
+.cmp>div{background:#0003;border:1px solid var(--line);border-radius:14px;padding:12px;text-align:left;animation:pop .35s ease}
+.cmp small{display:block;font-size:12px;font-weight:700;margin-bottom:3px}
+.cmp b{font-size:18px;word-break:break-word}
+.verdict{text-align:center;font-size:24px;font-weight:900;margin:14px 0 4px;animation:pop .4s ease}
+.verdict.y{color:var(--ok)} .verdict.n{color:#ff8a9a}
+.big{text-align:center;margin:8px 0}
+.big .pc{font-size:64px;font-weight:900;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent;animation:pop .5s ease}
+.bar{height:12px;border-radius:99px;background:#0004;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc),var(--acc2));border-radius:99px;transition:width 1s ease}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+/* "Question|opt1|opt2|opt3|opt4" = multiple choice (auto match); "Question" alone = free text, the answerer judges. */
+const QS = `
+En sevdiğin yemek türü hangisi?|Ev yemekleri|Kebap ve ızgara|Deniz ürünleri|Hamur işleri
+Hayalindeki tatil hangisi?|Deniz kenarında tembellik|Yaylada doğa tatili|Avrupa'da şehir gezisi|Uzak bir egzotik ada
+Sabahları nasıl birisin?|Hemen enerjik kalkarım|Alarmı birkaç kez ertelerim|Çay/kahve içmeden konuşamam|Erken kalkmayı severim
+Bir süper gücün olsa hangisini seçerdin?|Uçmak|Görünmez olmak|Zamanı durdurmak|Işınlanmak
+Seni en çok ne sinirlendirir?|Geç kalınması|Dağınıklık|Dinlenmemek|Açlık
+Stresliyken ne yaparsın?|Bir şeyler yerim|Uyurum|Konuşup içimi dökerim|Kendi kendime kalırım
+En sevdiğin mevsim hangisi?|İlkbahar|Yaz|Sonbahar|Kış
+Hangisi olmadan bir gün geçiremezsin?|Telefon|Çay/kahve|Tatlı|Müzik
+Film akşamında ne izlemek istersin?|Komedi|Aksiyon|Romantik|Gerilim/korku
+Tatlı mı, tuzlu mu?|Kesinlikle tatlı|Kesinlikle tuzlu|İkisi de olur|Saatine göre değişir
+İlk buluşmamızda nasıl hissediyordun?|Çok heyecanlıydım|Gayet rahattım|Biraz utangaçtım|Daha o gün içim ısındı
+Hangi ev işinden en çok kaçarsın?|Bulaşık|Ütü|Toz alma/süpürme|Çamaşır
+Tatile varınca ilk ne yaparsın?|Hemen denize/havuza koşarım|Biraz uzanıp dinlenirim|Etrafı keşfe çıkarım|Önce güzel bir yemek yerim
+En sevdiğin hayvan hangisi?|Kedi|Köpek|Kuş|Hiçbiri, uzaktan severim
+Seni en iyi anlatan kelime hangisi?|Sakin|Neşeli|İnatçı|Duygusal
+Bir anda büyük ikramiye kazansan ilk ne yaparsın?|Ev alırım|Dünya turuna çıkarım|Ailemle paylaşırım|Kenara koyarım
+Hangi kahvaltıyı seçerdin?|Serpme köy kahvaltısı|Menemen ve çay|Simit ve peynir|Kahvaltı yapmasam da olur
+Tartıştığımızda genelde ne yaparsın?|Hemen barışmak isterim|Bir süre susarım|Şakayla ortamı yumuşatırım|Haklıysam biraz bekletirim
+En sevdiğin sıcak içecek hangisi?|Demli çay|Türk kahvesi|Latte/filtre kahve|Bitki çayı
+Gece kuşu musun, sabah insanı mı?|Gece kuşu|Sabah insanı|Her saat uykuluyum|Duruma göre
+Hangi şehirde yaşamak isterdin?|İstanbul|Ege'de bir sahil kasabası|Yurt dışında bir şehir|Şu an yaşadığımız yer
+Telefonda en çok neye vakit harcarsın?|Sosyal medya|Mesajlaşma|Video/dizi|Oyun
+Hasta olunca nasıl biri olursun?|Çocuk gibi ilgi isterim|Sessizce yatarım|Hiç belli etmem|Hemen doktora giderim
+Market alışverişinde sepete ilk ne girer?|Atıştırmalık|Meyve-sebze|Süt ürünleri|Tatlı
+Seni hangi renk anlatır?|Kırmızı|Mavi|Yeşil|Siyah
+Hangi yeteneğin olmasını isterdin?|Bir enstrüman çalmak|Çok iyi dans etmek|Resim yapmak|Birçok dil konuşmak
+Yağmurlu bir günde en sevdiğin plan?|Battaniye ve film|Uyumak|Dışarıda yürümek|Mutfakta bir şeyler yapmak
+Hangisi seni daha çok mutlu eder?|Sürpriz bir hediye|Güzel bir söz|Birlikte vakit geçirmek|Bir işimde yardım
+Hayalindeki ev nasıl?|Bahçeli müstakil ev|Deniz manzaralı daire|Yaylada ahşap ev|Şehir merkezinde modern daire
+Hangi dönemde yaşamak isterdin?|Osmanlı İstanbul'u|70'ler-80'ler|Gelecekte, 2100'ler|Şimdiki zaman en iyisi
+Uzun yolculukta hangisisin?|Sürekli atıştıran|Şarkı söyleyen|Uyuyan|Yol tarif eden
+Bir düğünde ne yaparsın?|Pistten inmem|Masada sohbet ederim|Yemeğe odaklanırım|Erken kalkmak isterim
+En çok neden korkarsın?|Böceklerden|Yükseklikten|Karanlıktan|Yalnız kalmaktan
+Başka bir meslek seçecek olsan hangisi olurdu?|Aşçı/şef|Öğretmen|Sanatçı|Pilot/gezgin
+En sevdiğin meyve hangisi?|Çilek|Karpuz|Muz|Kiraz
+En sevdiğin dondurma hangisi?|Çikolatalı|Vanilyalı|Meyveli|Fıstıklı
+Alışverişte nasılsın?|Uzun uzun gezerim|Ne alacağımı bilir çıkarım|İndirim avcısıyım|Alışverişi hiç sevmem
+Bir tartışmada genelde ne yaparsın?|Sesim biraz yükselir|Susarım|Mantıkla anlatırım|Konuyu değiştiririm
+Sabah gözünü açınca ilk ne yaparsın?|Telefona bakarım|Su içerim|Yüzümü yıkarım|Beş dakika daha uyurum
+Bir hayvan olsan hangisi olurdun?|Kedi|Aslan|Kuş|Panda
+Doğum gününde ne istersin?|Sürpriz bir kutlama|Baş başa yemek|Güzel bir hediye|Sakin bir gün
+En güzel hafta sonu hangisi?|Evde tembellik|Doğada piknik|Arkadaşlarla buluşma|Yeni bir yere gezi
+Seni en hızlı ne güldürür?|Komik videolar|Eşimin saçmalıkları|Çocuklar ve hayvanlar|Kendi esprilerim
+En sevdiğin çorba hangisi?|Mercimek|Ezogelin|Tarhana|Yayla
+En sevdiğin tatlı hangisi?|Baklava|Sütlaç|Künefe|Çikolatalı pasta
+Seni en çok ne sakinleştirir?|Müzik|Sıcak bir duş|Uyku|Sarılmak
+En çok hangi ülkeyi görmek istersin?|İtalya|Japonya|Maldivler|Mısır
+Uyurken nasılsın?|Bütün yatağı kaplarım|Yorganı çalarım|Hiç kıpırdamam|Uykumda konuşurum
+Ne kadar romantiksin?|Çok romantiğim|Ara sıra|Pek değilim|Gizli romantiğim
+Sana yapılabilecek en güzel sürpriz hangisi?|Kapıda çiçek|Sürpriz tatil|El yazısı bir mektup|En sevdiğim yemeği yapmak
+Gerçek hayattaki süper gücün hangisi?|Sabır|Düzen ve organizasyon|Espri|Empati
+Bir sorun olunca ilk kime anlatırsın?|Eşime|Anneme|Bir arkadaşıma|Kimseye, kendim çözerim
+Birlikte en çok hangi aktiviteyi yapmak istersin?|Yürüyüş/spor|Yemek yapmak|Seyahat|Oyun oynamak
+Para harcarken nasılsın?|Tutumluyum|Gönlüm ne isterse alırım|Planlı harcarım|Ay sonunu zor getiririm
+Telefonun şarjı %10 olunca ne hissedersin?|Panik!|Umursamam|Hemen şarja koşarım|Zaten hep %10'dayım
+"Ne yesek?" sorusuna genelde ne dersin?|"Fark etmez"|Hemen bir şey seçerim|Üç seçenek sunarım|"Sen seç" derim
+En sevdiğin soğuk içecek hangisi?|Ayran|Limonata|Kola/gazoz|Meyve suyu
+Kahve falıyla aran nasıl?|Bayılırım|Eğlencesine baktırırım|Hiç inanmam|İnanmam ama merak ederim
+Kendini en iyi nerede hissedersin?|Evde|Deniz kenarında|Ormanda/yaylada|Kalabalık bir çarşıda
+Çocukluğundan en çok neyi özlüyorsun?|Sokakta oyun oynamayı|O zamanki yemekleri|Sorumsuzluğu|Bayramları
+Issız bir adaya yanına tek bir şey alsan?|Eşimi|Bir çakı|Bir kitap|Şarjlı bir telefon
+Spor konusunda nasılsın?|Disiplinliyim|Başlarım, bırakırım|Yürüyüş yeter|Spor mu, o ne?
+Yemek yaparken nasılsın?|Tarife harfiyen uyarım|Göz kararı yaparım|Yeni şeyler denerim|Yemek yapmayı pek sevmem
+Hangisini daha çok seversin?|Kalabalık sofra|Baş başa yemek|Dışarıda yemek|Ayakta atıştırmak
+Sinirlendiğinde belli olur mu?|Hemen belli olur|Yüzümden anlaşılır|Hiç belli etmem|Sessizleşirim
+Bir dizinin sezonunu bir gecede bitirir misin?|Kesinlikle|Bazen|Asla|Ortasında uyuyakalırım
+Tatil bavulunu ne zaman hazırlarsın?|Günler önce|Bir gün önce|Son dakika|Eşim hazırlar
+Bayramın en sevdiğin yanı ne?|Aile ziyaretleri|Bayram kahvaltısı|Tatlılar|Uzun tatil
+Kar yağınca ilk ne yaparsın?|Dışarı koşarım|Pencereden izlerim|Fotoğraf çekerim|Evden çıkmam
+Seni en kolay ne ağlatır?|Duygusal filmler|Haberler|Mutlu sonlar|Kolay kolay ağlamam
+Günün en sevdiğin saati hangisi?|Sabah erken|Öğleden sonra|Gün batımı|Gece yarısı
+Haftanın en sevdiğin akşamı hangisi?|Cuma|Cumartesi|Pazar|Hepsi aynı
+Misafir gelecek, ne yaparsın?|Evi baştan sona temizlerim|Göz önünü toplarım|Yemek telaşına düşerim|Gayet rahatımdır
+Kendini bir yemek olarak düşünsen?|Acılı Adana|Sütlaç|Karışık pizza|Mercimek çorbası
+Bütün gün evden çıkamasan ne yaparsın?|Uyurum|Dizi/film izlerim|Temizlik ve düzen|Yemek yaparım
+Mesajlaşırken nasılsın?|Uzun uzun yazarım|Kısa ve net|Sesli mesajcıyım|Emojiyle konuşurum
+Küs olunca en çok neye ihtiyaç duyarsın?|Anlaşılmaya|Biraz yalnız kalmaya|Bir özüre|Sarılmaya
+Hangi hediye seni daha çok mutlu eder?|Takı/aksesuar|Kitap|Teknolojik bir alet|Bir deneyim (konser, gezi)
+Özel günleri hatırlamada nasılsın?|Hiç unutmam|Telefon hatırlatır|Bazen unuturum|Eşime güvenirim
+Hayatında bir kez yapmak istediğin çılgınlık?|Yamaç paraşütü|Dünya turu|Sahneye çıkmak|Sakin hayat yeter
+Gününü güzelleştiren küçük şey ne?|Güzel bir kahvaltı|Tatlı bir mesaj|Güneşli hava|Sevdiğim bir şarkı
+İdeal akşam yemeği saatin?|18.00 gibi|19.00-20.00|21.00'den sonra|Ne zaman acıkırsam
+Hangi mutfağı daha çok seversin?|Türk|İtalyan|Uzak Doğu|Meksika
+Seni en iyi anlatan emoji hangisi?|😂|🥰|😴|😤
+Yaz tatili mi, kış tatili mi?|Yaz, deniz|Kış, kar|Bahar, gezi|Fark etmez, yeter ki tatil
+Planlı mısın, spontane mi?|Her şeyi planlarım|Akışına bırakırım|Yarı yarıya|Planı eşim yapar
+En çok ne zaman acıkırsın?|Gece yarısı|Sinirlenince|Canım sıkılınca|Her zaman açım
+Yorucu bir günün sonunda ne istersin?|Sıcak bir duş|Masaj|Sessizlik|Sohbet
+Ev dekorasyonunda zevkin nasıl?|Sade ve modern|Sıcak ve rustik|Renkli ve canlı|Pek umursamam
+Bir kitabın sonunu önceden okur musun?|Evet, hep|Asla|Bazen merak edip|Kitap pek okumam
+Sıcak mı, soğuk mu?|Sıcaktan bunalırım|Soğuktan donarım|İkisinden de şikâyetçiyim|Hiç fark etmez
+Kendini bir araba olarak düşünsen?|Hızlı bir spor araba|Rahat bir aile arabası|Klasik bir araba|Bisiklet yeter
+Hangi ses seni mutlu eder?|Yağmur sesi|Dalga sesi|Kahkaha|Kuş cıvıltısı
+En sevdiğin koku hangisi?|Taze ekmek|Yağmur sonrası toprak|Kahve|Parfüm
+Seni en çok ne motive eder?|Takdir edilmek|Hedeflerim|Para|Sevdiklerim
+Bir sırrını kime söylersin?|Kimseye|Sadece eşime|En yakın arkadaşıma|Sır tutamam ki
+Kendine en çok ne alırsın?|Kıyafet|Ayakkabı/çanta|Elektronik|Yiyecek
+Ne kadar kıskançsın?|Hiç|Biraz, tatlı tatlı|Epey|Söylemem
+Bir pikniğe ne götürmeden gitmezsin?|Mangal|Çay ve semaver|Battaniye|Oyun/top
+Bir kafede genelde ne sipariş edersin?|Çay|Kahve|Tatlı|Soğuk bir içecek
+Fotoğraf çekilirken nasılsın?|Poz vermeye bayılırım|Hep gözümü kırparım|Fotoğraf çeken ben olurum|Hiç sevmem
+Birlikte izlediğimiz dizide en çok ne yaparsın?|Sonunu tahmin ederim|Uyuyakalırım|Telefonla oynarım|Pür dikkat izlerim
+En sevdiğin yemek hangisi?
+Çocukken ne olmak istiyordun?
+En sevdiğin şarkıcı ya da grup kim?
+Eşinde ilk dikkatini çeken şey neydi?
+Eşinin en sevdiğin huyu ne?
+Birlikte gittiğimiz en güzel yer neresi?
+Kendinde değiştirmek istediğin bir alışkanlık ne?
+Bir gün için kim olmak isterdin?
+Eşinin yaptığı yemeklerden en sevdiğin hangisi?
+Bir evcil hayvanımız olsa adını ne koyardın?
+En büyük hayalin ne?
+Çocukken lakabın neydi?
+Hangi ünlüyle bir gün geçirmek isterdin?
+Gelecekte en çok neyi dört gözle bekliyorsun?
+Hayatındaki en güzel günlerden biri hangisi?
+Eşinin en komik huyu ne?
+Bizi anlatan bir şarkı olsa hangisi olurdu?
+En sevdiğin film hangisi?
+Geçmişteki kendine bir öğüt verebilsen ne derdin?
+Seni en mutlu eden anımız hangisi?
+Eşine en çok hangi sevgi sözcüğüyle seslenirsin?
+Hiç bıkmadan yiyebileceğin yemek hangisi?
+En çok gitmek istediğin şehir neresi?
+`.trim().split("\n").map(l=>l.split("|"));
+const el=(t,c,x)=>{ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; };
+const clone=o=>JSON.parse(JSON.stringify(o));
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function dat(w){ if(!w) return w; const v="aeıioöuü"; let lv="e"; for(let i=w.length-1;i>=0;i--){ const c=w[i].toLocaleLowerCase("tr"); if(v.includes(c)){ lv=c; break; } }
+  const back="aıou".includes(lv); const ev=v.includes(w[w.length-1].toLocaleLowerCase("tr")); return w+"'"+(ev?"y":"")+(back?"a":"e"); }
+const isMC=q=>q.length>1;
+const keyOf=(R,g)=>R.round+"_"+g.qi;
+function uyumText(p){
+  return p>=90 ? "Ruh ikizisiniz! 💘" : p>=70 ? "Birbirinizi çok iyi tanıyorsunuz 💞" : p>=50 ? "Gayet uyumlusunuz, keşfedecek daha çok şey var 😊" :
+         p>=30 ? "Sürprizlerle dolu bir ilişki 🙈" : "Birbirinizi yeniden keşfetme zamanı! 😄";
+}
+
+let view={key:"",el:null}, sentRev={}, curR=null;
+setInterval(()=>{ const R=curR; if(R && R.role==="guest" && R.state && R.state.ph==="play" && R.state.dn.host && R.state.dn.guest) R.render(); }, 3000);
+function myVal(R,k){ return R.store.get("v_"+k, null); }
+
+Room.mount({
+  id:"tanima", title:"Beni Ne Kadar Tanıyorsun?", icon:"💞",
+  tagline:"Biri kendini anlatır, öteki tahmin eder. Ne kadar uyumlusunuz?",
+  rules:[
+    "Her soruda biriniz kendisiyle ilgili soruyu gizlice cevaplar, diğeri onun ne cevap verdiğini tahmin eder.",
+    "Cevaplar ikiniz de bitirince birlikte açılır; tutarsa tahmin eden 1 puan alır.",
+    "Şıklı sorularda eşleşme otomatik; yazılı sorularda cevaplayan kişi \"Doğru bildi\" ya da \"Yanlış\" der.",
+    "Roller her soruda değişir. Sonunda ortak uyum puanınızı görürsünüz 💞"
+  ],
+  setup:[
+    { key:"n", label:"Soru sayısı", choices:[[10,"10"],[16,"16"],[20,"20"]], def:10 },
+    { key:"mode", label:"Soru türü", choices:[["mix","Karışık"],["mc","Sadece şıklı"]], def:"mix" }
+  ],
+  init(R){
+    const prev=R.state, n=R.settings.n||10, mode=R.settings.mode||"mix";
+    let used=prev && prev.used || [];
+    const pool=QS.map((q,i)=>i).filter(i=>mode==="mix" || isMC(QS[i]));
+    let fresh=pool.filter(i=>!used.includes(i));
+    if(fresh.length<n){ used=[]; fresh=pool.slice(); }
+    // mix: about 1 free-text question in 4
+    let qs;
+    if(mode==="mix"){ const f=shuffle(fresh.filter(i=>!isMC(QS[i]))), m=shuffle(fresh.filter(i=>isMC(QS[i]))); const nf=Math.min(f.length, Math.round(n/4)); qs=shuffle(f.slice(0,nf).concat(m.slice(0,n-nf))); }
+    else qs=shuffle(fresh).slice(0,n);
+    return { qs, qi:0, ph:"play", first:R.starter, dn:{host:0,guest:0}, rv:null, ok:null, sc:{host:0,guest:0}, hits:0, used:used.concat(qs),
+             hist: prev && prev.hist || [] };
+  },
+  turnOf(g){ if(!g) return null; if(g.ph==="judge") return answerer(g); return null; },
+  onRound(){ view.key=""; },
+  onAction(R, by, a){
+    const g=R.state; if(!g || !a || a.k!==keyOf(R,g)) return;
+    const q=QS[g.qs[g.qi]], ans=answerer(g);
+    if(a.t==="done" && g.ph==="play" && !g.dn[by]){
+      const g2=clone(g); g2.dn[by]=1; R.setState(g2);
+      if(g2.dn.host && g2.dn.guest && by==="guest") {} // wait for guest's reveal
+    }
+    else if(a.t==="rev" && by==="guest" && g.ph==="play" && g.dn.host && g.dn.guest){
+      const gv=valid(q,a.v), hv=myVal(R, a.k); if(gv==null || hv==null) return;
+      const vals={host:hv, guest:gv};
+      const g2=clone(g); g2.rv={a:vals[ans], g:vals[other(ans)]};
+      if(isMC(q)) finish(R, g2, g2.rv.a===g2.rv.g); else { g2.ph="judge"; R.setState(g2); }
+    }
+    else if(a.t==="judge" && g.ph==="judge" && by===ans){ finish(R, clone(g), !!a.ok); }
+    else if(a.t==="next" && g.ph==="rev"){
+      const g2=clone(g);
+      if(g2.qi+1>=g2.qs.length){
+        const p=Math.round(100*g2.hits/g2.qs.length); g2.ph="end"; g2.hist=(g2.hist||[]).concat([p]).slice(-10); R.setState(g2);
+        const w=g2.sc.host>g2.sc.guest ? "host" : g2.sc.guest>g2.sc.host ? "guest" : null;
+        R.end({ winner:w, text:"Uyum puanınız: %"+p+" · "+uyumText(p)+" (Tahminler "+R.nameOf("host")+" "+g2.sc.host+" – "+g2.sc.guest+" "+R.nameOf("guest")+")" });
+        return;
+      }
+      g2.qi++; g2.ph="play"; g2.dn={host:0,guest:0}; g2.rv=null; g2.ok=null; R.setState(g2);
+    }
+  },
+  render(R, root){
+    curR=R; const g=R.state; if(!g || !g.qs) return;
+    const me=R.role, op=R.other, k=keyOf(R,g), q=QS[g.qs[g.qi]]; if(!q) return;
+    const ans=answerer(g), iAns=ans===me, mc=isMC(q);
+    // guest: once both are done, reveal own (hidden) value to the host
+    if(me==="guest" && g.ph==="play" && g.dn.host && g.dn.guest && (!sentRev[k] || Date.now()-sentRev[k]>3000)){
+      const v=myVal(R,k); if(v!=null){ sentRev[k]=Date.now(); R.act({t:"rev", k, v}); }
+    }
+    const mv=myVal(R,k);
+    const vk=k+"|"+g.ph+"|"+(g.dn[me]?1:0);
+    if(view.key!==vk || !root.contains(view.el)){
+      view.key=vk; root.innerHTML=""; const box=el("div"); view.el=box; root.appendChild(box);
+      // scoreboard
+      const sb=el("div","sb");
+      const s=r=>{ const d=el("div","s"); d.append(el("small","who "+r, r===me ? "Sen" : R.nameOf(r)), el("b",null,String(g.sc[r]))); return d; };
+      const done=g.qi+(g.ph==="rev"||g.ph==="end"?1:0);
+      const pct=done ? Math.round(100*g.hits/done) : 0;
+      const h=el("div","heart"); h.append(el("b",null, done ? "%"+pct : "💞"), document.createTextNode("uyum"));
+      sb.append(s(me), h, s(op)); box.appendChild(sb);
+      if(g.ph==="end"){
+        const p=Math.round(100*g.hits/g.qs.length);
+        const c=el("div","qcard"); c.append(el("div","hint","Uyum puanınız"));
+        const b=el("div","big"); b.appendChild(el("div","pc","%"+p)); c.appendChild(b);
+        const bar=el("div","bar"), bi=el("i"); bi.style.width="0"; bar.appendChild(bi); c.appendChild(bar); requestAnimationFrame(()=>requestAnimationFrame(()=>bi.style.width=p+"%"));
+        c.appendChild(el("p","qt",uyumText(p)));
+        c.appendChild(el("div","hint", g.hits+" / "+g.qs.length+" soruda tuttu"+((g.hist||[]).length>1 ? " · Önceki oyunlar: "+g.hist.slice(0,-1).map(x=>"%"+x).join(", ") : "")));
+        box.appendChild(c); return;
+      }
+      const rl=el("div","role "+(g.ph==="play" ? "me" : "them"));
+      rl.textContent = (g.qi+1)+"/"+g.qs.length+" · "+(iAns ? "Sıra sende: kendini anlat 🤫" : "Tahmin et: "+R.oppName+" ne dedi? 🔮");
+      box.appendChild(rl);
+      const qc=el("div","qcard");
+      qc.append(el("span","who "+ans, iAns ? "Sana soruluyor" : dat(R.nameOf(ans))+" soruldu"), el("p","qt",q[0]));
+      if(g.ph==="play" && !g.dn[me]) qc.appendChild(el("div","hint", iAns ? "Dürüstçe cevapla, "+R.oppName+" göremez." : "Sence "+R.nameOf(ans)+" ne cevap verdi?"));
+      box.appendChild(qc);
+      if(g.ph==="play"){
+        if(!g.dn[me]){
+          if(mc){
+            const opts=el("div","opts");
+            q.slice(1).forEach((t,i)=>{ const b=el("button","opt"); b.appendChild(el("span","tx",t));
+              b.onclick=()=>{ if(myVal(R,k)!=null) return; R.store.set("v_"+k, i); R.buzz(20); R.act({t:"done", k}); view.key=""; R.render(); };
+              opts.appendChild(b); });
+            box.appendChild(opts);
+          } else {
+            const ta=el("textarea","txt"); ta.maxLength=60; ta.rows=2; ta.placeholder= iAns ? "Cevabını yaz…" : "Tahminini yaz…";
+            const b=el("button","btn", iAns ? "Cevabımı kilitle 🔒" : "Tahminimi kilitle 🔒");
+            b.onclick=()=>{ const v=ta.value.trim().slice(0,60); if(!v){ R.toast("Önce bir şey yaz"); ta.focus(); return; }
+              R.store.set("v_"+k, v); R.act({t:"done", k}); view.key=""; R.render(); };
+            box.append(ta,b);
+          }
+        } else {
+          if(mc && mv!=null){ const opts=el("div","opts"); q.slice(1).forEach((t,i)=>{ const b=el("button","opt "+(i===mv?"sel":"dim")); b.disabled=true; b.appendChild(el("span","tx",t)); opts.appendChild(b); }); box.appendChild(opts); }
+          else if(mv!=null){ const c=el("div","cmp"), d=el("div"); d.append(el("small","who "+me, iAns ? "Senin cevabın" : "Senin tahminin"), el("b",null,mv)); c.appendChild(d); box.appendChild(c); }
+          const w=el("div","wait"); w.dataset.w="1"; box.appendChild(w);
+        }
+      } else {
+        // judge / rev: both values are public now
+        const rv=g.rv, gs=other(ans);
+        if(mc){
+          const opts=el("div","opts");
+          q.slice(1).forEach((t,i)=>{ const b=el("button","opt"); b.disabled=true; b.appendChild(el("span","tx",t));
+            if(i===rv.a) b.classList.add("ans"); else if(i===rv.g) b.classList.add("miss"); else b.classList.add("dim");
+            if(i===rv.a) b.appendChild(el("span","chip "+ans, (ans===me?"Sen":R.nameOf(ans))+" 💬"));
+            if(i===rv.g) b.appendChild(el("span","chip "+gs, (gs===me?"Sen":R.nameOf(gs))+" 🔮"));
+            opts.appendChild(b); });
+          box.appendChild(opts);
+        } else {
+          const c=el("div","cmp");
+          const a=el("div"); a.append(el("small","who "+ans, (ans===me ? "Senin cevabın" : R.gen(R.nameOf(ans))+" cevabı")+" 💬"), el("b",null,rv.a));
+          const b=el("div"); b.append(el("small","who "+gs, (gs===me ? "Senin tahminin" : R.gen(R.nameOf(gs))+" tahmini")+" 🔮"), el("b",null,rv.g));
+          c.append(a,b); box.appendChild(c);
+        }
+        if(g.ph==="judge"){
+          if(iAns){
+            box.appendChild(el("div","wait", R.oppName+" doğru bildi mi? Karar senin 😇"));
+            const row=el("div","row"), y=el("button","btn","Doğru bildi ✓"), n=el("button","btn sec","Yanlış ✗");
+            y.onclick=()=>R.act({t:"judge", k, ok:1}); n.onclick=()=>R.act({t:"judge", k, ok:0}); row.append(y,n); box.appendChild(row);
+          } else box.appendChild(el("div","wait", R.oppName+" karar veriyor… 🤞"));
+        } else {
+          box.appendChild(el("div","verdict "+(g.ok?"y":"n"), g.ok ? (gs===me ? "Bildin! 🎉" : R.nameOf(gs)+" bildi! 🎉") : "Tutmadı 🙈"));
+          const nb=el("button","btn", g.qi+1>=g.qs.length ? "Sonucu gör 💞" : "Sonraki soru");
+          nb.onclick=()=>{ nb.disabled=true; R.act({t:"next", k}); }; box.appendChild(nb);
+        }
+      }
+    }
+    const w=view.el.querySelector("[data-w]");
+    if(w){ w.innerHTML=""; const on=g.dn[op];
+      if(on) w.append(document.createTextNode("Cevaplar açılıyor"), el("span","dots"));
+      else w.append(document.createTextNode(R.oppName+(answerer(g)===op ? " cevaplıyor" : " tahmin ediyor")), el("span","dots")); }
+  }
+});
+function other(r){ return r==="host" ? "guest" : "host"; }
+function answerer(g){ return g.qi%2===0 ? g.first : other(g.first); }
+function valid(q,v){ if(isMC(q)){ const n=Number(v); return Number.isInteger(n) && n>=0 && n<q.length-1 ? n : null; }
+  if(typeof v!=="string") return null; v=v.trim().slice(0,60); return v || null; }
+function finish(R,g,ok){ g.ok=ok; g.ph="rev"; if(ok){ g.sc[other(answerer(g))]++; g.hits++; } R.setState(g); }
+})();
+</script>
+</body>
+</html>

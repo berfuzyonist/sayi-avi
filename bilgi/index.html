@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Bilgi Yarışması</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.sb{display:flex;align-items:stretch;gap:8px;margin-bottom:12px}
+.sb .pl{flex:1;background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.sb .pl.host{border-color:#ff6f9166}.sb .pl.guest{border-color:#5fb8ff66}
+.sb .nm{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb .pt{font-size:24px;font-weight:900;font-variant-numeric:tabular-nums}
+.sb .st{font-size:12px;color:var(--mute);min-height:16px}
+.sb .st.ok{color:var(--ok)}
+.sb .mid{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:64px;color:var(--mute);font-size:12px;text-align:center}
+.sb .mid b{font-size:18px;color:var(--text)}
+.qcard{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:20px;padding:16px;margin-bottom:12px;box-shadow:0 10px 30px #0005;animation:pop .3s ease}
+.cat{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.3px;padding:4px 10px;border-radius:999px;background:#ffffff14;color:var(--acc2);margin-bottom:8px}
+.qt{font-size:19px;font-weight:800;line-height:1.35;margin:0}
+.timer{height:10px;border-radius:99px;background:#0004;overflow:hidden;margin:14px 0 4px;position:relative}
+.timer i{position:absolute;inset:0;transform-origin:left;background:linear-gradient(90deg,var(--ok),var(--acc2),var(--acc));border-radius:99px}
+.tnum{text-align:right;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.opts{display:grid;gap:10px}
+.opt{position:relative;display:flex;align-items:center;gap:12px;background:var(--card2);border:2px solid var(--line);border-radius:16px;padding:14px 14px;min-height:58px;
+  font-size:17px;font-weight:700;cursor:pointer;user-select:none;transition:transform .1s,background .2s,border-color .2s;text-align:left;color:var(--text);font-family:inherit;width:100%}
+.opt:active{transform:scale(.97)}
+.opt .lt{flex:none;width:30px;height:30px;border-radius:10px;background:#0004;display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--mute)}
+.opt .tx{flex:1}
+.opt.pick{border-color:var(--acc2);background:linear-gradient(135deg,#ffb86b33,#ff6f9122)}
+.opt.dim{opacity:.45}
+.opt.right{border-color:var(--ok);background:linear-gradient(135deg,#4fd1a544,#4fd1a514)}
+.opt.wrong{border-color:#ff5d73;background:#ff5d7322}
+.opt[disabled]{cursor:default}
+.chips{display:flex;gap:4px;flex:none}
+.chip{font-size:12px;font-weight:800;padding:3px 8px;border-radius:999px;color:#1a0f1f;animation:pop .3s ease}
+.chip.host{background:var(--p1)}.chip.guest{background:var(--p2)}
+.res{display:flex;gap:8px;margin-top:12px}
+.res>div{flex:1;border-radius:14px;padding:10px;text-align:center;background:#0003;border:1px solid var(--line);animation:pop .35s ease}
+.res b{display:block;font-size:22px}
+.res .g{color:var(--ok)} .res .r{color:#ff8a9a}
+.res small{color:var(--mute);font-size:12px}
+.wait{text-align:center;color:var(--mute);font-size:14px;margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+/* Each entry: category|question|CORRECT|wrong|wrong|wrong  (options are shuffled per question by the host) */
+const CATS = { G:"Genel kültür", T:"Tarih", C:"Coğrafya", B:"Bilim", S:"Spor", A:"Sanat ve edebiyat", R:"Türkiye", Y:"Yemek", V:"Sağlık ve insan vücudu" };
+const RAW = `
+G|Bir düzinede kaç adet vardır?|12|10|20|6
+G|Olimpiyat bayrağında kaç halka vardır?|5|4|6|7
+G|Satrançta oyun başında her oyuncunun kaç piyonu vardır?|8|6|7|10
+G|Artık yıllarda şubat ayı kaç gün çeker?|29|28|30|31
+G|Roma rakamlarında "L" kaçı gösterir?|50|5|100|500
+G|Roma rakamlarında "M" kaçı gösterir?|1000|100|500|50
+G|Bir saatte kaç saniye vardır?|3600|360|1800|6000
+G|Hangi hayvana "çöl gemisi" denir?|Deve|At|Fil|Katır
+G|Satrançta yalnızca çapraz giden taş hangisidir?|Fil|Kale|At|Vezir
+G|Japonya'nın para birimi nedir?|Yen|Yuan|Won|Rupi
+G|Birleşik Krallık'ın para birimi nedir?|Sterlin|Euro|Dolar|Frank
+G|Örümceklerin kaç bacağı vardır?|8|6|10|12
+G|Böceklerin kaç bacağı vardır?|6|4|8|10
+G|Mavi ile sarı karışınca hangi renk elde edilir?|Yeşil|Mor|Turuncu|Kahverengi
+G|Kırmızı ile sarı karışınca hangi renk elde edilir?|Turuncu|Yeşil|Mor|Pembe
+G|Kaplumbağa hangi hayvan grubundandır?|Sürüngen|Amfibi|Memeli|Balık
+G|Yarasa hangi hayvan grubundandır?|Memeli|Kuş|Sürüngen|Böcek
+G|Depremleri kaydeden alet hangisidir?|Sismograf|Barometre|Termometre|Higrometre
+G|Barometre neyi ölçer?|Hava basıncını|Nemi|Sıcaklığı|Rüzgâr hızını
+G|Penguenler doğada hangi yarımkürede yaşar?|Güney|Kuzey|Doğu|Batı
+G|Fonografı icat eden mucit kimdir?|Thomas Edison|Graham Bell|Nikola Tesla|Samuel Morse
+G|Telefonun mucidi olarak bilinen kişi kimdir?|Graham Bell|Thomas Edison|Guglielmo Marconi|James Watt
+G|Yaz Olimpiyat Oyunları kaç yılda bir düzenlenir?|4|2|3|5
+G|Bir yılda yaklaşık kaç hafta vardır?|52|48|50|56
+G|Bukalemun en çok hangi özelliğiyle bilinir?|Renk değiştirmesiyle|Uçabilmesiyle|Zehriyle|Kış uykusuyla
+G|Arıların petek yapmak için ürettiği madde nedir?|Balmumu|Polen|Reçine|Nektar
+G|Ana dili olarak en çok konuşulan dil hangisidir?|Çince (Mandarin)|İngilizce|İspanyolca|Arapça
+G|Kutup ayıları doğal olarak nerede yaşar?|Kuzey Kutbu çevresinde|Güney Kutbu'nda|Amazon'da|Himalayalar'da
+G|Bir asır kaç yıldır?|100|50|10|1000
+G|Hangisi bir yaprak döken ağaç değildir?|Çam|Meşe|Kavak|Çınar
+T|İstanbul hangi yıl fethedildi?|1453|1071|1299|1517
+T|Malazgirt Meydan Muharebesi hangi yıl yapıldı?|1071|1176|1243|1453
+T|Türkiye Cumhuriyeti hangi yıl ilan edildi?|1923|1919|1920|1938
+T|TBMM hangi tarihte açıldı?|23 Nisan 1920|19 Mayıs 1919|29 Ekim 1923|30 Ağustos 1922
+T|Mustafa Kemal Samsun'a hangi tarihte çıktı?|19 Mayıs 1919|23 Nisan 1920|9 Eylül 1922|30 Ağustos 1922
+T|Lozan Barış Antlaşması hangi yıl imzalandı?|1923|1920|1922|1926
+T|Osmanlı Devleti'nin kurucusu kimdir?|Osman Bey|Orhan Bey|Ertuğrul Gazi|I. Murat
+T|İstanbul'u fetheden padişah kimdir?|II. Mehmet|Yavuz Sultan Selim|Kanuni Sultan Süleyman|II. Murat
+T|Kanuni Sultan Süleyman kaçıncı Osmanlı padişahıdır?|10.|8.|9.|12.
+T|Çanakkale Deniz Zaferi hangi yıl kazanıldı?|1915|1912|1918|1921
+T|Sakarya Meydan Muharebesi hangi yıl yapıldı?|1921|1919|1920|1922
+T|Büyük Taarruz hangi yıl başladı?|1922|1920|1921|1923
+T|İzmir düşman işgalinden hangi tarihte kurtuldu?|9 Eylül 1922|30 Ağustos 1922|29 Ekim 1923|19 Mayıs 1919
+T|Yeni Türk harfleri hangi yıl kabul edildi?|1928|1923|1925|1934
+T|Soyadı Kanunu hangi yıl çıkarıldı?|1934|1926|1930|1938
+T|Türk kadınları milletvekili seçme ve seçilme hakkını hangi yıl aldı?|1934|1923|1930|1946
+T|Atatürk hangi şehirde doğdu?|Selanik|Manastır|İstanbul|Edirne
+T|Mustafa Kemal'e "Gazi" unvanı ve mareşallik hangi zaferden sonra verildi?|Sakarya|Çanakkale|I. İnönü|Dumlupınar
+T|Sivas Kongresi hangi yıl toplandı?|1919|1918|1920|1921
+T|Atatürk Nutuk'u hangi yıl okudu?|1927|1923|1931|1938
+T|Fransız İhtilali hangi yıl başladı?|1789|1776|1815|1848
+T|Kristof Kolomb Amerika kıtasına ilk kez hangi yıl ulaştı?|1492|1453|1517|1607
+T|I. Dünya Savaşı hangi yıl başladı?|1914|1905|1918|1939
+T|II. Dünya Savaşı hangi yıl sona erdi?|1945|1939|1944|1950
+T|Berlin Duvarı hangi yıl yıkıldı?|1989|1979|1991|1961
+T|Ay'a ayak basan ilk insan kimdir?|Neil Armstrong|Yuri Gagarin|Buzz Aldrin|Michael Collins
+T|Avrupa'da hareketli harfli matbaayı geliştiren kimdir?|Johannes Gutenberg|Leonardo da Vinci|Galileo Galilei|Martin Luther
+T|Osmanlı'da ilk Türk matbaasını kuran kimdir?|İbrahim Müteferrika|Kâtip Çelebi|Evliya Çelebi|Piri Reis
+T|Orhun Yazıtları bugün hangi ülkenin topraklarındadır?|Moğolistan|Kazakistan|Çin|Kırgızistan
+T|Tanzimat Fermanı hangi yıl ilan edildi?|1839|1808|1856|1876
+T|Malazgirt'te Bizans'ı yenen Selçuklu sultanı kimdir?|Alp Arslan|Melikşah|Tuğrul Bey|Sultan Sencer
+T|1402 Ankara Savaşı'nda Yıldırım Bayezid kime yenildi?|Timur|Cengiz Han|Uzun Hasan|Şah İsmail
+T|Çaldıran Savaşı'nda Osmanlıların karşısındaki devlet hangisiydi?|Safeviler|Memlükler|Akkoyunlular|Macarlar
+T|Mohaç Meydan Muharebesi hangi devlete karşı yapıldı?|Macaristan|Avusturya|Lehistan|Venedik
+T|Preveze Deniz Zaferi'ni kazanan Osmanlı kaptan-ı deryası kimdir?|Barbaros Hayreddin Paşa|Piri Reis|Turgut Reis|Kılıç Ali Paşa
+T|Hicret hangi yıl gerçekleşti?|622|571|632|610
+T|I. Meşrutiyet hangi yıl ilan edildi?|1876|1839|1908|1856
+T|Kut'ül Amare Zaferi hangi cephede kazanıldı?|Irak|Çanakkale|Kafkas|Filistin
+T|Atatürk'ün annesinin adı nedir?|Zübeyde Hanım|Makbule Hanım|Latife Hanım|Fatma Hanım
+T|Ankara hangi yıl başkent ilan edildi?|1923|1920|1919|1924
+C|Dünyanın en büyük okyanusu hangisidir?|Büyük Okyanus (Pasifik)|Atlas Okyanusu|Hint Okyanusu|Arktik Okyanusu
+C|Dünyanın en yüksek dağı hangisidir?|Everest|K2|Kilimanjaro|Mont Blanc
+C|Dünyanın en büyük sıcak çölü hangisidir?|Sahra|Gobi|Kalahari|Atacama
+C|Nüfusu en kalabalık kıta hangisidir?|Asya|Afrika|Avrupa|Amerika
+C|Yüzölçümü en büyük ülke hangisidir?|Rusya|Kanada|Çin|ABD
+C|Avustralya'nın başkenti neresidir?|Kanberra|Sidney|Melbourne|Perth
+C|Kanada'nın başkenti neresidir?|Ottava|Toronto|Vancouver|Montreal
+C|Brezilya'nın başkenti neresidir?|Brasilia|Rio de Janeiro|São Paulo|Salvador
+C|İsviçre'nin başkenti neresidir?|Bern|Zürih|Cenevre|Basel
+C|Fas'ın başkenti neresidir?|Rabat|Kazablanka|Marakeş|Fes
+C|Azerbaycan'ın başkenti neresidir?|Bakü|Gence|Tebriz|Şuşa
+C|Kırgızistan'ın başkenti neresidir?|Bişkek|Oş|Almatı|Taşkent
+C|Gürcistan'ın başkenti neresidir?|Tiflis|Batum|Kutaisi|Erivan
+C|Yeni Zelanda'nın başkenti neresidir?|Wellington|Auckland|Christchurch|Sidney
+C|Macaristan'ın başkenti neresidir?|Budapeşte|Bükreş|Prag|Viyana
+C|Mısır'ın başkenti neresidir?|Kahire|İskenderiye|Luksor|Gize
+C|Haritada çizmeye benzeyen ülke hangisidir?|İtalya|Yunanistan|İspanya|Portekiz
+C|Kilimanjaro Dağı hangi kıtadadır?|Afrika|Asya|Güney Amerika|Avrupa
+C|Dünyanın en büyük adası hangisidir?|Grönland|Madagaskar|Borneo|İzlanda
+C|Avrupa ile Afrika'yı ayıran boğaz hangisidir?|Cebelitarık|İstanbul|Hürmüz|Bab-ül Mendep
+C|Süveyş Kanalı hangi iki denizi birbirine bağlar?|Akdeniz ve Kızıldeniz|Karadeniz ve Akdeniz|Kızıldeniz ve Arap Denizi|Akdeniz ve Atlas Okyanusu
+C|Panama Kanalı hangi iki okyanusu birbirine bağlar?|Atlas ve Büyük Okyanus|Hint ve Büyük Okyanus|Atlas ve Hint|Arktik ve Atlas
+C|"Bin Göller Ülkesi" diye bilinen ülke hangisidir?|Finlandiya|İsveç|Kanada|İsviçre
+C|"Doğan Güneşin Ülkesi" diye bilinen ülke hangisidir?|Japonya|Çin|Kore|Tayland
+C|Machu Picchu hangi ülkededir?|Peru|Meksika|Şili|Kolombiya
+C|Tac Mahal hangi ülkededir?|Hindistan|Pakistan|İran|Bangladeş
+C|Antik kent Petra hangi ülkededir?|Ürdün|Mısır|Suriye|Lübnan
+C|Tuna Nehri hangi denize dökülür?|Karadeniz|Akdeniz|Adriyatik|Baltık Denizi
+C|Bayrağında akçaağaç yaprağı bulunan ülke hangisidir?|Kanada|Avustralya|İsviçre|Japonya
+C|Japonya'nın en yüksek dağı hangisidir?|Fuji|Everest|Elbruz|Ararat
+C|Amazon yağmur ormanlarının büyük bölümü hangi ülkededir?|Brezilya|Peru|Kolombiya|Venezuela
+C|Eyfel Kulesi hangi şehirdedir?|Paris|Londra|Roma|Brüksel
+C|Kolezyum hangi şehirdedir?|Roma|Atina|Paris|Madrid
+R|Türkiye'nin en yüksek dağı hangisidir?|Ağrı Dağı|Erciyes|Uludağ|Kaçkar Dağı
+R|Türkiye'nin en büyük gölü hangisidir?|Van Gölü|Tuz Gölü|Beyşehir Gölü|Eğirdir Gölü
+R|Tamamı Türkiye'de olan en uzun nehir hangisidir?|Kızılırmak|Fırat|Sakarya|Yeşilırmak
+R|Türkiye'de kaç il vardır?|81|76|79|83
+R|Türkiye kaç coğrafi bölgeye ayrılır?|7|5|6|8
+R|Yüzölçümü en büyük ilimiz hangisidir?|Konya|Sivas|Ankara|Erzurum
+R|İstiklal Marşı'nın şairi kimdir?|Mehmet Akif Ersoy|Namık Kemal|Ziya Gökalp|Tevfik Fikret
+R|İstiklal Marşı hangi yıl kabul edildi?|1921|1919|1923|1925
+R|30 Ağustos hangi bayramdır?|Zafer Bayramı|Cumhuriyet Bayramı|Gençlik ve Spor Bayramı|Çocuk Bayramı
+R|19 Mayıs hangi bayramdır?|Atatürk'ü Anma, Gençlik ve Spor Bayramı|Ulusal Egemenlik ve Çocuk Bayramı|Zafer Bayramı|Cumhuriyet Bayramı
+R|Sümela Manastırı Trabzon'un hangi ilçesindedir?|Maçka|Akçaabat|Of|Araklı
+R|Uzungöl hangi ildedir?|Trabzon|Rize|Artvin|Giresun
+R|Peri bacalarıyla ünlü Kapadokya'nın merkezi sayılan il hangisidir?|Nevşehir|Aksaray|Kayseri|Niğde
+R|Pamukkale travertenleri hangi ildedir?|Denizli|Aydın|Muğla|Afyonkarahisar
+R|Dev heykelleriyle ünlü Nemrut Dağı hangi ildedir?|Adıyaman|Malatya|Şanlıurfa|Mardin
+R|Göbeklitepe hangi ildedir?|Şanlıurfa|Mardin|Diyarbakır|Gaziantep
+R|Efes Antik Kenti hangi ildedir?|İzmir|Aydın|Manisa|Muğla
+R|Truva (Troya) Antik Kenti hangi ildedir?|Çanakkale|Balıkesir|İzmir|Edirne
+R|61 plaka kodu hangi ile aittir?|Trabzon|Rize|Ordu|Samsun
+R|35 plaka kodu hangi ile aittir?|İzmir|Bursa|Antalya|Adana
+R|Hangisi Türkiye'nin komşusu değildir?|Romanya|Bulgaristan|Gürcistan|Yunanistan
+R|Tamamen Türkiye sınırları içinde kalan deniz hangisidir?|Marmara Denizi|Ege Denizi|Karadeniz|Akdeniz
+R|Çay üretimiyle en çok bilinen ilimiz hangisidir?|Rize|Trabzon|Artvin|Giresun
+R|Selimiye Camii hangi ildedir?|Edirne|İstanbul|Bursa|Konya
+R|Mevlana Müzesi hangi ildedir?|Konya|Karaman|Kayseri|Bursa
+R|Ani Harabeleri hangi ildedir?|Kars|Ardahan|Erzurum|Iğdır
+R|İshak Paşa Sarayı hangi ildedir?|Ağrı|Van|Kars|Bitlis
+R|Zeugma Mozaik Müzesi hangi ildedir?|Gaziantep|Hatay|Şanlıurfa|Adana
+R|Tarihî evleriyle ünlü Safranbolu hangi ildedir?|Karabük|Kastamonu|Bartın|Bolu
+R|Anıtkabir hangi şehirdedir?|Ankara|İstanbul|Selanik|Samsun
+R|Kırkpınar Yağlı Güreşleri hangi ilde yapılır?|Edirne|Kırklareli|Tekirdağ|Bursa
+R|Nasreddin Hoca'nın türbesi hangi ilçededir?|Akşehir|Sivrihisar|Beypazarı|Ilgaz
+R|Türkiye'nin en doğudaki ili hangisidir?|Iğdır|Van|Hakkari|Kars
+R|Dünyanın ilk kadın savaş pilotu olarak bilinen Türk kimdir?|Sabiha Gökçen|Halide Edib|Nene Hatun|Afet İnan
+R|Kapalıçarşı hangi şehirdedir?|İstanbul|Bursa|Ankara|İzmir
+B|Suyun kimyasal formülü nedir?|H₂O|CO₂|O₂|NaCl
+B|"Kızıl Gezegen" diye bilinen gezegen hangisidir?|Mars|Venüs|Jüpiter|Merkür
+B|Güneş Sistemi'nin en büyük gezegeni hangisidir?|Jüpiter|Satürn|Neptün|Dünya
+B|Güneş'e en yakın gezegen hangisidir?|Merkür|Venüs|Mars|Dünya
+B|Belirgin halkalarıyla ünlü gezegen hangisidir?|Satürn|Mars|Merkür|Venüs
+B|Altının kimyasal simgesi nedir?|Au|Ag|Al|Fe
+B|"Fe" simgesi hangi elementindir?|Demir|Flor|Fosfor|Kurşun
+B|"Na" simgesi hangi elementindir?|Sodyum|Azot|Neon|Nikel
+B|Bitkilerin güneş ışığıyla besin üretmesine ne denir?|Fotosentez|Solunum|Fermantasyon|Terleme
+B|Su deniz seviyesinde kaç derecede kaynar?|100 °C|90 °C|80 °C|120 °C
+B|Işığın boşluktaki hızı yaklaşık ne kadardır?|300.000 km/sn|30.000 km/sn|3.000 km/sn|3.000.000 km/sn
+B|Evrensel çekim yasasını ortaya koyan bilim insanı kimdir?|Isaac Newton|Albert Einstein|Galileo Galilei|Nikola Tesla
+B|Görelilik kuramı kime aittir?|Albert Einstein|Isaac Newton|Stephen Hawking|Niels Bohr
+B|Penisilini kim keşfetti?|Alexander Fleming|Louis Pasteur|Robert Koch|Marie Curie
+B|Elektrik akımının birimi nedir?|Amper|Volt|Ohm|Watt
+B|Elektriksel direncin birimi nedir?|Ohm|Amper|Volt|Joule
+B|Ses hangi ortamda yayılamaz?|Boşlukta|Suda|Havada|Demirde
+B|Periyodik tablodaki ilk element hangisidir?|Hidrojen|Helyum|Oksijen|Karbon
+B|Havada en çok bulunan gaz hangisidir?|Azot|Oksijen|Karbondioksit|Argon
+B|Elmas hangi elementten oluşur?|Karbon|Silisyum|Kükürt|Kalsiyum
+B|pH değeri 7 olan bir çözelti nasıldır?|Nötr|Asidik|Bazik|Tuzlu
+B|Işık yılı neyin birimidir?|Uzaklık|Zaman|Hız|Parlaklık
+B|Pi sayısının yaklaşık değeri nedir?|3,14|2,71|1,61|3,41
+B|Hangisi asal sayı değildir?|9|7|11|13
+B|12'nin karesi kaçtır?|144|124|122|148
+B|Bir üçgenin iç açılarının toplamı kaç derecedir?|180|90|270|360
+B|Güneş Sistemi'nde kaç gezegen vardır?|8|7|9|10
+B|Plüton bugün ne olarak sınıflandırılır?|Cüce gezegen|Uydu|Asteroit|Kuyruklu yıldız
+B|Mıknatıs hangisini çekmez?|Alüminyum|Demir|Nikel|Kobalt
+B|Hücrenin enerji santrali olarak bilinen organel hangisidir?|Mitokondri|Ribozom|Golgi|Lizozom
+B|Bitki hücresinde fotosentezi yapan organel hangisidir?|Kloroplast|Mitokondri|Çekirdek|Koful
+B|Kuvvetin birimi nedir?|Newton|Joule|Pascal|Watt
+B|Evrim kuramıyla tanınan bilim insanı kimdir?|Charles Darwin|Gregor Mendel|Louis Pasteur|Isaac Newton
+B|Radyoaktivite çalışmalarıyla iki Nobel ödülü alan kadın bilim insanı kimdir?|Marie Curie|Rosalind Franklin|Ada Lovelace|Lise Meitner
+B|Dik üçgende kenarlar arasındaki ünlü teorem kime atfedilir?|Pisagor|Öklid|Arşimet|Tales
+B|2015 Nobel Kimya Ödülü'nü alan Türk bilim insanı kimdir?|Aziz Sancar|Cahit Arf|Gazi Yaşargil|Oktay Sinanoğlu
+B|Kalıtsal bilgiyi taşıyan molekül hangisidir?|DNA|ATP|Glikoz|Kolesterol
+S|Bir futbol takımı sahaya kaç oyuncuyla çıkar?|11|10|9|12
+S|Basketbolda bir takım sahada kaç oyuncuyla oynar?|5|6|7|4
+S|Voleybolda bir takım sahada kaç oyuncuyla oynar?|6|5|7|8
+S|Hentbolda bir takımın sahadaki oyuncu sayısı (kaleci dahil) kaçtır?|7|6|8|11
+S|Bir futbol maçının normal süresi kaç dakikadır?|90|80|100|120
+S|Wimbledon tenis turnuvası hangi zeminde oynanır?|Çim|Toprak|Sert kort|Halı
+S|Roland Garros hangi zeminde oynanır?|Toprak|Çim|Sert kort|Parke
+S|Antik Olimpiyat Oyunları hangi ülkede doğdu?|Yunanistan|İtalya|Mısır|Türkiye
+S|İlk modern Olimpiyat Oyunları hangi şehirde yapıldı?|Atina|Paris|Londra|Roma
+S|Maraton koşusu kaç kilometredir?|42,195|40|21,1|45,5
+S|Golfte bir deliği parın bir vuruş altında bitirmeye ne denir?|Birdie|Bogey|Eagle|Albatros
+S|FIBA kurallarına göre basketbolda bir periyot kaç dakikadır?|10|12|15|20
+S|Basketbolda bir serbest atış kaç sayıdır?|1|2|3|0,5
+S|Türkiye 2002 Dünya Kupası'nı kaçıncı sırada bitirdi?|Üçüncü|İkinci|Dördüncü|Çeyrek finalist
+S|2000 yılında UEFA Kupası'nı kazanan Türk takımı hangisidir?|Galatasaray|Fenerbahçe|Beşiktaş|Trabzonspor
+S|Trabzonspor'un renkleri hangileridir?|Bordo-mavi|Sarı-lacivert|Sarı-kırmızı|Siyah-beyaz
+S|"Cep Herkülü" lakaplı Naim Süleymanoğlu hangi spordaydı?|Halter|Güreş|Boks|Judo
+S|FIFA Dünya Kupası kaç yılda bir düzenlenir?|4|2|3|5
+S|Bowlingde ilk atışta bütün lobutları devirmeye ne denir?|Strike|Spare|Gutter|Split
+S|Voleybolda (beşinci set hariç) bir set kaç sayıda biter?|25|15|21|30
+S|Masa tenisinde bir oyun kaç sayıda biter?|11|15|21|10
+S|Futbolda bir oyuncunun bir maçta üç gol atmasına ne denir?|Hat-trick|Rövaşata|Frikik|Korner
+S|Judo hangi ülkede ortaya çıkmıştır?|Japonya|Çin|Kore|Tayland
+S|Taekwondo hangi ülkenin dövüş sanatıdır?|Kore|Japonya|Çin|Vietnam
+S|Futbolda penaltı noktası kale çizgisinden yaklaşık kaç metre uzaktadır?|11|9|13|16
+S|Sarı-lacivert renkleriyle bilinen İstanbul kulübü hangisidir?|Fenerbahçe|Galatasaray|Beşiktaş|Kasımpaşa
+S|Okçulukta hedefin tam ortası hangi renktedir?|Sarı|Kırmızı|Mavi|Siyah
+S|Satranç tahtasında kaç kare vardır?|64|49|81|100
+S|Kırkpınar'da hangi güreş türü yapılır?|Yağlı güreş|Karakucak|Grekoromen|Sumo
+A|Mona Lisa tablosunu kim yaptı?|Leonardo da Vinci|Michelangelo|Raffaello|Rembrandt
+A|"Yıldızlı Gece" tablosu kimindir?|Vincent van Gogh|Claude Monet|Pablo Picasso|Salvador Dalí
+A|"Guernica" tablosu kimindir?|Pablo Picasso|Salvador Dalí|Joan Miró|Francisco Goya
+A|Sistine Şapeli'nin tavan resimlerini kim yaptı?|Michelangelo|Leonardo da Vinci|Raffaello|Donatello
+A|Beethoven'ın kaç senfonisi vardır?|9|5|7|12
+A|"Romeo ve Juliet"in yazarı kimdir?|William Shakespeare|Charles Dickens|Oscar Wilde|Molière
+A|"Don Kişot"un yazarı kimdir?|Cervantes|Dante|Victor Hugo|Goethe
+A|"Suç ve Ceza"nın yazarı kimdir?|Dostoyevski|Tolstoy|Çehov|Gogol
+A|"Savaş ve Barış"ın yazarı kimdir?|Tolstoy|Dostoyevski|Puşkin|Turgenyev
+A|"Sefiller" romanının yazarı kimdir?|Victor Hugo|Émile Zola|Balzac|Alexandre Dumas
+A|"Küçük Prens"in yazarı kimdir?|Antoine de Saint-Exupéry|Jules Verne|Albert Camus|Victor Hugo
+A|"Simyacı"nın yazarı kimdir?|Paulo Coelho|Gabriel García Márquez|Jorge Amado|Isabel Allende
+A|"Çalıkuşu"nun yazarı kimdir?|Reşat Nuri Güntekin|Halide Edib Adıvar|Peyami Safa|Yakup Kadri
+A|"İnce Memed"in yazarı kimdir?|Yaşar Kemal|Orhan Kemal|Kemal Tahir|Fakir Baykurt
+A|"Kürk Mantolu Madonna"nın yazarı kimdir?|Sabahattin Ali|Sait Faik|Oğuz Atay|Ahmet Hamdi Tanpınar
+A|"Tutunamayanlar"ın yazarı kimdir?|Oğuz Atay|Yusuf Atılgan|Orhan Pamuk|Bilge Karasu
+A|Nobel Edebiyat Ödülü'nü alan ilk Türk yazar kimdir?|Orhan Pamuk|Yaşar Kemal|Nazım Hikmet|Elif Şafak
+A|"Saatleri Ayarlama Enstitüsü"nün yazarı kimdir?|Ahmet Hamdi Tanpınar|Peyami Safa|Oğuz Atay|Refik Halit
+A|"Aşk-ı Memnu"nun yazarı kimdir?|Halit Ziya Uşaklıgil|Namık Kemal|Ömer Seyfettin|Reşat Nuri
+A|"Sinekli Bakkal"ın yazarı kimdir?|Halide Edib Adıvar|Reşat Nuri Güntekin|Yakup Kadri|Peyami Safa
+A|"Yaban" romanının yazarı kimdir?|Yakup Kadri Karaosmanoğlu|Kemal Tahir|Refik Halit Karay|Sait Faik
+A|"Mesnevi"nin yazarı kimdir?|Mevlana|Yunus Emre|Hacı Bektaş Veli|Fuzuli
+A|Mimar Sinan'ın "ustalık eserim" dediği cami hangisidir?|Selimiye Camii|Süleymaniye Camii|Şehzade Camii|Sultanahmet Camii
+A|"Sihirli Flüt" operasının bestecisi kimdir?|Mozart|Beethoven|Verdi|Bach
+A|"Dört Mevsim"in bestecisi kimdir?|Vivaldi|Mozart|Chopin|Haydn
+A|"Kuğu Gölü" balesinin bestecisi kimdir?|Çaykovski|Stravinski|Rahmaninov|Prokofyev
+A|"1984" romanının yazarı kimdir?|George Orwell|Aldous Huxley|Ray Bradbury|Franz Kafka
+A|Sherlock Holmes karakterinin yaratıcısı kimdir?|Arthur Conan Doyle|Agatha Christie|Edgar Allan Poe|Charles Dickens
+A|Karagöz ile Hacivat hangi geleneksel sanatın karakterleridir?|Gölge oyunu|Meddah|Kukla|Tiyatro
+A|Standart bir piyanoda kaç tuş vardır?|88|76|64|100
+A|Kemanın kaç teli vardır?|4|5|6|3
+A|"Son Akşam Yemeği" freskini kim yaptı?|Leonardo da Vinci|Michelangelo|Botticelli|Caravaggio
+A|"Dede Korkut Hikâyeleri" hangi Türk boyuna aittir?|Oğuzlar|Kıpçaklar|Uygurlar|Karluklar
+A|"Leyla ile Mecnun" mesnevisiyle ünlü Türk şairi kimdir?|Fuzuli|Baki|Nedim|Nefi
+Y|İskender kebabıyla ünlü şehir hangisidir?|Bursa|Adana|Gaziantep|Erzurum
+Y|Cağ kebabıyla ünlü şehir hangisidir?|Erzurum|Kars|Sivas|Van
+Y|Tantuni hangi şehrin yemeğidir?|Mersin|Adana|Hatay|Antalya
+Y|Künefesiyle ünlü il hangisidir?|Hatay|Gaziantep|Kahramanmaraş|Kilis
+Y|Etli ekmeğiyle ünlü il hangisidir?|Konya|Kayseri|Karaman|Aksaray
+Y|Pastırmasıyla ünlü il hangisidir?|Kayseri|Sivas|Yozgat|Tokat
+Y|Akçaabat köftesi hangi ilimize aittir?|Trabzon|Rize|Ordu|Samsun
+Y|Anzer balı hangi ilimize aittir?|Rize|Trabzon|Artvin|Erzurum
+Y|Mıhlamanın (kuymak) temel malzemeleri nelerdir?|Mısır unu ve peynir|Pirinç ve süt|Bulgur ve kıyma|Patates ve yumurta
+Y|Simidin üzerine ne serpilir?|Susam|Haşhaş|Çörekotu|Kimyon
+Y|Cacığın temel malzemeleri nelerdir?|Yoğurt ve salatalık|Süt ve pirinç|Yoğurt ve patlıcan|Peynir ve domates
+Y|Hünkâr beğendinin beğendi kısmı neyden yapılır?|Patlıcan|Patates|Kabak|Nohut
+Y|İmam bayıldının ana sebzesi nedir?|Patlıcan|Biber|Kabak|Domates
+Y|Aşure geleneksel olarak hangi ayda yapılır?|Muharrem|Ramazan|Şaban|Recep
+Y|Sushi hangi ülkenin mutfağına aittir?|Japonya|Çin|Kore|Tayland
+Y|Paella hangi ülkenin yemeğidir?|İspanya|İtalya|Portekiz|Meksika
+Y|Guacamolenin ana malzemesi nedir?|Avokado|Domates|Fasulye|Mısır
+Y|Humusun ana malzemesi nedir?|Nohut|Mercimek|Fasulye|Bakla
+Y|Tofu neyden yapılır?|Soya|Pirinç|Buğday|Nohut
+Y|Türk kahvesi geleneksel olarak hangi kapta pişirilir?|Cezve|Semaver|Güğüm|Demlik
+Y|Kimchi hangi ülkenin mutfağına aittir?|Kore|Japonya|Çin|Vietnam
+Y|Pesto sosunun ana yeşilliği nedir?|Fesleğen|Maydanoz|Nane|Roka
+Y|Şalgam suyuna rengini veren sebze hangisidir?|Mor havuç|Pancar|Kırmızı lahana|Patlıcan
+Y|Menemenin temel malzemeleri nelerdir?|Yumurta, domates ve biber|Yumurta, patates ve soğan|Peynir, sucuk ve mısır|Kıyma, soğan ve patlıcan
+Y|Kokoreç neyden yapılır?|Kuzu bağırsağı|Dana kıyma|Tavuk ciğeri|Balık
+Y|Hamsi en çok hangi bölgemizle özdeşleşmiştir?|Karadeniz|Ege|Akdeniz|Marmara
+Y|Tavuk göğsü tatlısında gerçekten tavuk var mıdır?|Evet, didiklenmiş tavuk göğsü|Hayır, sadece adı öyle|Sadece tavuk suyu|Yumurta vardır, tavuk yok
+Y|Ayranın temel malzemeleri nelerdir?|Yoğurt, su ve tuz|Süt, su ve şeker|Kefir ve maden suyu|Yoğurt ve limon
+Y|Hangi baharat çiğdem türü bir çiçeğin tepeciklerinden elde edilir?|Safran|Zerdeçal|Sumak|Tarçın
+Y|Mantısıyla ünlü il hangisidir?|Kayseri|Kastamonu|Bursa|Tokat
+Y|Baklavasıyla coğrafi işaret alan il hangisidir?|Gaziantep|Adana|Hatay|Şanlıurfa
+V|Yetişkin bir insanda kaç kemik vardır?|206|186|226|306
+V|İnsan vücudunun en büyük organı hangisidir?|Deri|Karaciğer|Akciğer|Beyin
+V|İnsan kalbi kaç odacıktan oluşur?|4|2|3|6
+V|Kana kırmızı rengini veren protein hangisidir?|Hemoglobin|Kolajen|Keratin|İnsülin
+V|Genel verici kabul edilen kan grubu hangisidir?|0 Rh(−)|AB Rh(+)|A Rh(+)|B Rh(−)
+V|Genel alıcı kabul edilen kan grubu hangisidir?|AB Rh(+)|0 Rh(−)|A Rh(−)|B Rh(+)
+V|İnsülin hangi organda üretilir?|Pankreas|Karaciğer|Böbrek|Mide
+V|Safrayı üreten organ hangisidir?|Karaciğer|Safra kesesi|Pankreas|Dalak
+V|Vücudun en büyük iç organı hangisidir?|Karaciğer|Kalp|Mide|Akciğer
+V|Yetişkin bir insanda (yirmi yaş dişleri dahil) kaç diş vardır?|32|28|30|36
+V|Çocuklarda kaç süt dişi vardır?|20|24|16|28
+V|İnsan hücrelerinin çoğunda kaç kromozom bulunur?|46|23|44|48
+V|İnsan vücudunun en uzun kemiği hangisidir?|Uyluk kemiği (femur)|Kaval kemiği|Pazu kemiği|Omurga
+V|İnsan vücudunun en küçük kemiği nerededir?|Kulakta|Parmakta|Burunda|Ayak bileğinde
+V|C vitamini eksikliğinde görülen hastalık hangisidir?|Skorbüt|Raşitizm|Gece körlüğü|Beriberi
+V|Güneş ışığı ile deride üretilen vitamin hangisidir?|D vitamini|C vitamini|A vitamini|B12 vitamini
+V|Akciğerde gaz alışverişinin yapıldığı küçük keseciklere ne denir?|Alveol|Bronş|Nefron|Villus
+V|Gözün renkli kısmına ne denir?|İris|Retina|Kornea|Göz bebeği
+V|Gözde ışığı algılayan tabaka hangisidir?|Retina|İris|Kornea|Mercek
+V|Kanın pıhtılaşmasında görev alan hücreler hangisidir?|Trombosit|Alyuvar|Akyuvar|Nöron
+V|Vücudu mikroplara karşı savunan kan hücreleri hangisidir?|Akyuvar|Alyuvar|Trombosit|Plazma
+V|Yetişkin vücudunun yaklaşık ne kadarı sudur?|%60|%30|%45|%85
+V|Vücudun en büyük atardamarı hangisidir?|Aort|Karotis|Femoral arter|Pulmoner ven
+V|Kalp kasını besleyen damarlara ne denir?|Koroner arterler|Juguler venler|Karotis arterler|Kapiller ağlar
+V|Kalbin doğal "pil"i olarak bilinen yapı hangisidir?|Sinüs düğümü|Aort kapağı|Septum|Perikard
+V|Denge organı vücudun neresinde bulunur?|İç kulakta|Burunda|Gırtlakta|Göz kapağında
+V|Kan hücrelerinin üretildiği yer neresidir?|Kemik iliği|Dalak|Böbrek|Mide
+V|Yutkunurken soluk borusunu kapatan kapakçık hangisidir?|Epiglot|Küçük dil|Bademcik|Ses telleri
+V|Normal kan pH değeri yaklaşık kaçtır?|7,4|6,8|7,0|8,2
+V|Böbreklerin temel görevi nedir?|Kanı süzüp idrar oluşturmak|Safra üretmek|Kan hücresi üretmek|Sindirim enzimi salgılamak
+V|Kansızlık (anemi) en sık hangi mineralin eksikliğinden olur?|Demir|Kalsiyum|Magnezyum|Çinko
+`.trim().split("\n").map(l=>l.split("|"));
+const QS = RAW.filter(r=>r.length===6 && CATS[r[0]]);
+const T = 15000, GRACE = 2000, REV = 9000;
+
+let curR=null, localStart={}, myPick={}, pend=null, hostT={key:"",dl:0}, view={key:"",el:null}, botPlan={};
+const el=(t,c,x)=>{ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; };
+const clone=o=>JSON.parse(JSON.stringify(o));
+const keyOf=(R,g)=>R.round+"_"+g.qi;
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function permStr(){ return shuffle([0,1,2,3]).join(""); }
+function pts(a,ms){ return a===0 && ms<=T ? 100+Math.round(100*(1-ms/T)) : 0; }
+
+function getPend(R,g){ const k=keyOf(R,g); if(!pend || pend.k!==k){ const s=R.store.get("pend",null); pend = s && s.k===k ? s : {k, host:null, guest:null}; } return pend; }
+function reveal(R,g){
+  const p=getPend(R,g); g=clone(g);
+  const rv={};
+  ["host","guest"].forEach(r=>{ const x=p[r]; const a=x?x.a:-1, ms=x?x.ms:T; const pp=pts(a,ms); rv[r]=[a,ms,pp]; g.sc[r]+=pp; });
+  g.rv=rv; g.ph="rev"; g.rd={host:0,guest:0}; R.setState(g);
+}
+function next(R,g){
+  g=clone(g);
+  if(g.qi+1>=g.qs.length){
+    const h=g.sc.host, q=g.sc.guest, w = h>q ? "host" : q>h ? "guest" : null;
+    if(w) g.wins[w]++;
+    g.ph="end"; R.setState(g);
+    R.end({ winner:w, text: R.nameOf("host")+" "+h+" – "+q+" "+R.nameOf("guest")+" puan · Galibiyetler "+g.wins.host+"–"+g.wins.guest });
+    return;
+  }
+  g.qi++; g.ph="q"; g.ans={host:0,guest:0}; g.rv=null; g.o=permStr(); R.setState(g);
+}
+// host clock: timeouts for answering and the reveal pause
+setInterval(()=>{
+  const R=curR; if(!R || !R.isHost || R.ended) return; const g=R.state; if(!g || g.ph==="end") return;
+  const k=keyOf(R,g)+g.ph;
+  if(hostT.key!==k){ hostT={key:k, dl:Date.now()+(g.ph==="q" ? T+GRACE : REV)}; return; }
+  if(!R.connected && g.ph==="q") { hostT.dl=Math.max(hostT.dl, Date.now()+3000); return; }
+  if(Date.now()>hostT.dl){ if(g.ph==="q") reveal(R,g); else next(R,g); }
+}, 250);
+
+Room.mount({
+  id:"bilgi", title:"Bilgi Yarışması", icon:"🧠",
+  tagline:"Aynı soru, aynı anda. Hızlı ve doğru olan kazanır!",
+  rules:[
+    "İkiniz de aynı soruyu aynı anda görürsünüz, 15 saniyeniz var.",
+    "Doğru cevap en az 100 puan; ne kadar hızlıysan 200'e kadar çıkar. Yanlış ya da boş 0.",
+    "Cevaplar ikiniz de seçince ya da süre bitince birlikte açılır.",
+    "Seçimini değiştiremezsin, ilk dokunuş geçerli. Sorular oturum boyunca tekrar etmez.",
+    "Son soru bitince puanı yüksek olan kazanır."
+  ],
+  setup:[
+    { key:"n", label:"Soru sayısı", choices:[[10,"10 soru"],[15,"15 soru"]], def:10 },
+    { key:"cat", label:"Kategori", choices:[["mix","Karışık"]].concat(Object.keys(CATS).map(k=>[k,CATS[k]])), def:"mix" }
+  ],
+  init(R){
+    curR=R;
+    const prev=R.state, cat=R.settings.cat||"mix", n=R.settings.n||10;
+    let used = prev && prev.used || [];
+    let pool = QS.map((q,i)=>i).filter(i=>cat==="mix" || QS[i][0]===cat);
+    let fresh = pool.filter(i=>!used.includes(i));
+    if(fresh.length<n){ used = used.filter(i=>!pool.includes(i)); fresh = pool.slice(); }
+    const qs = shuffle(fresh).slice(0,n);
+    used = used.concat(qs);
+    return { qs, qi:0, ph:"q", ans:{host:0,guest:0}, o:permStr(), rv:null, sc:{host:0,guest:0}, rd:{host:0,guest:0},
+             wins: prev && prev.wins || {host:0,guest:0}, used };
+  },
+  onRound(){ view.key=""; pend=null; },
+  onAction(R, by, a){
+    curR=R; const g=R.state; if(!g || !a) return;
+    if(a.k!==keyOf(R,g)) return;
+    if(a.t==="ans" && g.ph==="q" && !g.ans[by]){
+      const c=Number(a.a); if(!Number.isInteger(c) || c<0 || c>3) return;
+      const ms=Math.max(0, Math.min(T+1, Number(a.ms)||0));
+      const p=getPend(R,g); p[by]={a:c, ms}; R.store.set("pend", p);
+      const g2=clone(g); g2.ans[by]=1;
+      if(g2.ans.host && g2.ans.guest) reveal(R,g2); else R.setState(g2);
+    } else if(a.t==="rdy" && g.ph==="rev" && !g.rd[by]){
+      const g2=clone(g); g2.rd[by]=1;
+      if(g2.rd.host && g2.rd.guest) next(R,g2); else R.setState(g2);
+    }
+  },
+  botRealtime:true,
+  bot(R){
+    const g=R.state; if(!g) return null;
+    const k=keyOf(R,g);
+    if(g.ph==="q" && !g.ans.guest){
+      let p=botPlan[k];
+      if(!p){
+        const lv=R.botLevel, prob = lv==="kolay" ? .45 : lv==="zor" ? .85 : .65;
+        const [lo,hi] = lv==="kolay" ? [4500,12500] : lv==="zor" ? [2200,8000] : [3200,10500];
+        p = botPlan[k] = { at: Date.now()+lo+Math.random()*(hi-lo), t0: Date.now(), a: Math.random()<prob ? 0 : 1+Math.floor(Math.random()*3) };
+      }
+      if(p.done || Date.now()<p.at) return null;
+      p.done=true; return { t:"ans", k, a:p.a, ms: Date.now()-p.t0 };
+    }
+    if(g.ph==="rev" && !g.rd.guest){
+      const p=botPlan[k+"r"] || (botPlan[k+"r"]={at:Date.now()+2500});
+      if(p.done || Date.now()<p.at) return null;
+      p.done=true; return { t:"rdy", k };
+    }
+    return null;
+  },
+  render(R, root){
+    curR=R; const g=R.state; if(!g || !g.qs) return;
+    const me=R.role, op=R.other, k=keyOf(R,g), q=QS[g.qs[g.qi]]; if(!q) return;
+    if(!localStart[k]) localStart[k]=Date.now();
+    const vk=k+"|"+g.ph+"|"+(myPick[k]!=null);
+    if(view.key!==vk || !root.contains(view.el)){
+      view.key=vk; root.innerHTML="";
+      const box=el("div"); view.el=box; root.appendChild(box);
+      // scoreboard
+      const sb=el("div","sb");
+      const pl=r=>{ const d=el("div","pl "+r); d.append(el("div","nm who "+r, r===me ? R.myName+" (sen)" : R.oppName), el("div","pt","0"), el("div","st","")); d.dataset.r=r; return d; };
+      const mid=el("div","mid"); mid.append(el("b",null,(g.qi+1)+"/"+g.qs.length), document.createTextNode("soru"));
+      sb.append(pl(me), mid, pl(op)); box.appendChild(sb);
+      const qc=el("div","qcard"); qc.append(el("div","cat",CATS[q[0]]), el("p","qt",q[1]));
+      if(g.ph==="q"){ const tm=el("div","timer"), bar=el("i"); tm.appendChild(bar); qc.appendChild(tm); qc.appendChild(el("div","tnum",""));
+        const left=Math.max(0, T-(Date.now()-localStart[k]));
+        bar.style.transform="scaleX("+(left/T)+")";
+        requestAnimationFrame(()=>{ bar.style.transition="transform "+left+"ms linear"; bar.style.transform="scaleX(0)"; });
+      }
+      box.appendChild(qc);
+      const opts=el("div","opts"); const L="ABCD";
+      for(let pos=0; pos<4; pos++){
+        const oi=Number(g.o[pos]); const b=el("button","opt"); b.dataset.oi=oi;
+        b.append(el("span","lt",L[pos]), el("span","tx",q[2+oi]), el("span","chips"));
+        if(g.ph==="q" && myPick[k]==null){
+          b.onclick=()=>{ if(myPick[k]!=null) return; const ms=Date.now()-localStart[k];
+            if(ms>T){ R.toast("Süre doldu"); return; }
+            myPick[k]=oi; R.buzz(20); R.act({t:"ans", k, a:oi, ms}); R.render(); };
+        } else b.disabled=true;
+        if(g.ph==="q" && myPick[k]!=null){ b.classList.add(myPick[k]===oi ? "pick" : "dim"); }
+        if(g.ph!=="q" && g.rv){
+          if(oi===0) b.classList.add("right"); else if(g.rv[me][0]===oi) b.classList.add("wrong"); else if(g.rv[op][0]!==oi) b.classList.add("dim");
+          const ch=b.querySelector(".chips");
+          ["host","guest"].forEach(r=>{ if(g.rv[r][0]===oi) ch.appendChild(el("span","chip "+r, r===me ? "Sen" : R.nameOf(r))); });
+        }
+        opts.appendChild(b);
+      }
+      box.appendChild(opts);
+      if(g.ph!=="q" && g.rv){
+        const res=el("div","res");
+        [me,op].forEach(r=>{ const [a,ms,p]=g.rv[r]; const d=el("div");
+          const nm=el("small","who "+r, r===me ? "Sen" : R.nameOf(r));
+          const v=el("b", p ? "g" : "r", p ? "+"+p : a<0 ? "Süre doldu" : "Yanlış");
+          d.append(nm, v, el("small",null, a>=0 ? (ms/1000).toFixed(1)+" sn" : "—")); res.appendChild(d); });
+        box.appendChild(res);
+        if(g.ph==="rev"){ const nb=el("button","btn", g.qi+1>=g.qs.length ? "Sonuçları gör" : "Sonraki soru"); nb.dataset.next="1";
+          nb.onclick=()=>{ R.act({t:"rdy", k}); }; box.appendChild(nb); }
+      }
+      box.appendChild(el("div","wait",""));
+      clearInterval(view.tick);
+      if(g.ph==="q") view.tick=setInterval(()=>{ const t=root.querySelector(".tnum"); if(!t) return; const left=Math.max(0,T-(Date.now()-localStart[k]));
+        t.textContent = left>0 ? Math.ceil(left/1000)+" sn" : "Süre doldu"; if(left<=0) root.querySelectorAll(".opt").forEach(b=>b.disabled=true); }, 200);
+    }
+    // live bits
+    const box=view.el;
+    box.querySelectorAll(".pl").forEach(d=>{ const r=d.dataset.r; d.querySelector(".pt").textContent=g.sc[r];
+      const st=d.querySelector(".st");
+      if(g.ph==="q"){ st.textContent = g.ans[r] ? "✓ cevapladı" : "düşünüyor…"; st.classList.toggle("ok", !!g.ans[r]); }
+      else if(g.ph==="rev"){ st.textContent = g.rd[r] ? "✓ hazır" : ""; st.classList.toggle("ok", !!g.rd[r]); }
+      else st.textContent=""; });
+    const w=box.querySelector(".wait");
+    if(g.ph==="q") w.textContent = myPick[k]!=null ? (g.ans[op] ? "Cevaplar açılıyor…" : R.oppName+" bekleniyor… 🤫") : "";
+    else if(g.ph==="rev") w.textContent = g.rd[me] ? R.oppName+" bekleniyor… (birazdan kendiliğinden geçer)" : "Birkaç saniye içinde otomatik geçilir.";
+    const nb=box.querySelector("[data-next]"); if(nb) nb.disabled=!!g.rd[me];
+  }
+});
+})();
+</script>
+</body>
+</html>
