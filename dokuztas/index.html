@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Dokuz Taş</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.dt{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.dt .turn.warn{background:linear-gradient(90deg,#ff5d6c,#ffb86b);color:#1a0f1f;animation:glow 1s infinite}
+.dt .ply{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:14px;background:#0003;border:1px solid var(--line);margin:0 0 8px;transition:border-color .3s,box-shadow .3s}
+.dt .ply.now{border-color:currentColor;box-shadow:0 0 16px -5px currentColor}
+.dt .ply.host{color:var(--p1)} .dt .ply.guest{color:var(--p2)}
+.dt .ply .nm{font-weight:800;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt .ply .sc{margin-left:auto;font-weight:900;font-size:20px;color:var(--text);font-variant-numeric:tabular-nums}
+.dt .ply .info{font-size:12px;color:var(--mute);font-weight:600;white-space:nowrap}
+.dt .hand{display:flex;gap:2px;flex:1;min-width:0}
+.dt .hand i{width:13px;height:13px;border-radius:50%;flex:none}
+.st-h{background:radial-gradient(circle at 35% 30%,#ffd0dc 0 8%,#ff7f9c 32%,#e5466f 70%,#b02a52 100%)}
+.st-g{background:radial-gradient(circle at 35% 30%,#d6eeff 0 8%,#71c2ff 32%,#3a8fe0 70%,#2266b0 100%)}
+.dt .prompt{text-align:center;font-size:14px;color:var(--mute);min-height:20px;margin:2px 0 8px}
+.dt .prompt b{color:var(--text)}
+.dt .boardw{position:relative;border-radius:22px;padding:6px;margin:0 auto;max-width:420px;
+  background:linear-gradient(160deg,#5a3f2a,#3b2a1e 60%,#2e2017);box-shadow:0 14px 34px #0008, inset 0 2px 0 #ffffff22, inset 0 -4px 0 #0005}
+.dt svg{display:block;width:100%;height:auto}
+.dt .ln{stroke:#e9cfa6;stroke-width:.075;fill:none;stroke-linecap:round;opacity:.85}
+.dt .pt{fill:#e9cfa6;opacity:.9}
+.dt .tap{fill:transparent;cursor:pointer}
+.dt .dst{fill:#ffffff;opacity:.55;animation:dstp 1s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes dstp{50%{opacity:.25;transform:scale(.7)}}
+.dt .stone{transition:opacity .2s}
+.dt .stone.sel{filter:drop-shadow(0 0 .12px #fff) drop-shadow(0 0 .2px #fff)}
+.dt .selr{fill:none;stroke:#fff;stroke-width:.07;animation:spin 1.2s linear infinite;transform-box:fill-box;transform-origin:center;stroke-dasharray:.3 .18}
+@keyframes spin{to{transform:rotate(360deg)}}
+.dt .rmr{fill:none;stroke:#ff4d5e;stroke-width:.09;animation:rmp .8s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes rmp{50%{transform:scale(1.18);opacity:.5}}
+.dt .canm{fill:none;stroke:#fff;stroke-width:.04;opacity:.45}
+.dt .lastr{fill:none;stroke:#ffd166;stroke-width:.05;opacity:.9}
+.dt .mill{stroke:#ffd166;stroke-width:.2;stroke-linecap:round;opacity:.55;filter:drop-shadow(0 0 .15px #ffd166)}
+.dt .mill.fresh{animation:millf .9s ease-out}
+@keyframes millf{0%{opacity:0;stroke-width:.6}100%{opacity:.55;stroke-width:.2}}
+.dt .slide{animation:slide .35s cubic-bezier(.3,.8,.4,1) both}
+@keyframes slide{from{transform:translate(var(--dx),var(--dy))}to{transform:translate(0,0)}}
+.dt .popin{animation:popin .3s cubic-bezier(.2,1.6,.4,1) both;transform-box:fill-box;transform-origin:center}
+@keyframes popin{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+.dt .gone{animation:gone .6s ease-in forwards;transform-box:fill-box;transform-origin:center;pointer-events:none}
+@keyframes gone{0%{transform:scale(1);opacity:1}40%{transform:scale(1.25);opacity:.9}100%{transform:scale(0);opacity:0}}
+.dt .legend{text-align:center;font-size:12px;color:var(--mute);margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const XY = [[0,0],[3,0],[6,0],[1,1],[3,1],[5,1],[2,2],[3,2],[4,2],[0,3],[1,3],[2,3],[4,3],[5,3],[6,3],[2,4],[3,4],[4,4],[1,5],[3,5],[5,5],[0,6],[3,6],[6,6]];
+const MILLS = [[0,1,2],[3,4,5],[6,7,8],[9,10,11],[12,13,14],[15,16,17],[18,19,20],[21,22,23],
+  [0,9,21],[3,10,18],[6,11,15],[1,4,7],[16,19,22],[8,12,17],[5,13,20],[2,14,23]];
+const ADJ = XY.map(()=>[]), MOF = XY.map(()=>[]);
+MILLS.forEach((m,mi)=>{ m.forEach(i=>MOF[i].push(mi)); ADJ[m[0]].push(m[1]); ADJ[m[1]].push(m[0], m[2]); ADJ[m[2]].push(m[1]); });
+const NOCAP = 50;   // plies without a capture in the moving phase -> draw
+const P = r => r==="host" ? 1 : 2, ROLE = p => p===1 ? "host" : "guest";
+
+function inMill(b, i){ const p=b[i]; if(!p) return false; for(const mi of MOF[i]){ const m=MILLS[mi]; if(b[m[0]]===p && b[m[1]]===p && b[m[2]]===p) return true; } return false; }
+function millsAt(b, i){ const p=b[i], out=[]; for(const mi of MOF[i]){ const m=MILLS[mi]; if(b[m[0]]===p && b[m[1]]===p && b[m[2]]===p) out.push(mi); } return out; }
+function cnt(b, p){ let n=0; for(const v of b) if(v===p) n++; return n; }
+function removable(b, q){ const all=[], free=[]; for(let i=0;i<24;i++) if(b[i]===q){ all.push(i); if(!inMill(b,i)) free.push(i); } return free.length ? free : all; }
+function canFly(b, hd, p, fly){ return fly && hd[p]===0 && cnt(b,p)===3; }
+// simple moves [f,t] (f=-1 = place)
+function steps(b, hd, p, fly){
+  const out=[];
+  if(hd[p]>0){ for(let i=0;i<24;i++) if(!b[i]) out.push([-1,i]); return out; }
+  const fl = canFly(b,hd,p,fly);
+  for(let f=0;f<24;f++) if(b[f]===p){
+    if(fl){ for(let t=0;t<24;t++) if(!b[t]) out.push([f,t]); }
+    else for(const t of ADJ[f]) if(!b[t]) out.push([f,t]);
+  }
+  return out;
+}
+// compound moves [f,t,r]
+function gen(b, hd, p, fly){
+  const out=[], q=3-p, late=[];
+  for(const [f,t] of steps(b,hd,p,fly)){
+    if(f>=0) b[f]=0; b[t]=p;
+    if(inMill(b,t) && cnt(b,q)){ for(const r of removable(b,q)) out.push([f,t,r]); }
+    else late.push([f,t,-1]);
+    b[t]=0; if(f>=0) b[f]=p;
+  }
+  return out.concat(late);
+}
+function total(b, hd, p){ return cnt(b,p)+hd[p]; }
+
+/* ---------- robot ---------- */
+function evalPos(b, hd, p, fly){
+  const q=3-p; let s=(total(b,hd,p)-total(b,hd,q))*120;
+  for(const m of MILLS){ let a=0,c=0,e=0; for(const i of m){ const v=b[i]; if(v===p) a++; else if(v===q) c++; else e++; }
+    if(a===3) s+=14; else if(c===3) s-=14;
+    if(a===2 && e===1) s+=18; else if(c===2 && e===1) s-=22; }
+  const mob = x => { if(hd[x]>0 || canFly(b,hd,x,fly)) return 6; let n=0; for(let f=0;f<24;f++) if(b[f]===x) for(const t of ADJ[f]) if(!b[t]) n++; return n; };
+  const mp=mob(p), mq=mob(q);
+  s += (mp-mq)*4; if(mq===0 && hd[q]===0) s+=400; if(mp===0 && hd[p]===0) s-=400;
+  return s;
+}
+function search(g0, p, opts){
+  const b=g0.b.slice(), hd=g0.hd.slice(), fly=!!g0.fly; const t0=performance.now(); let stop=false, nodes=0;
+  function nega(side, depth, alpha, beta, ply){
+    if((++nodes & 31)===0 && performance.now()-t0>opts.time) stop=true;
+    if(stop) return 0;
+    if(total(b,hd,side)<3) return ply-10000;
+    const mv=gen(b,hd,side,fly);
+    if(!mv.length) return ply-10000;
+    if(depth===0) return evalPos(b,hd,side,fly);
+    let best=-1e9; const q=3-side;
+    for(const [f,t,r] of mv){
+      if(f>=0) b[f]=0; else hd[side]--; b[t]=side; if(r>=0) b[r]=0;
+      const v=-nega(q, depth-1, -beta, -alpha, ply+1);
+      if(r>=0) b[r]=q; b[t]=0; if(f>=0) b[f]=side; else hd[side]++;
+      if(stop) return 0;
+      if(v>best) best=v; if(v>alpha) alpha=v; if(alpha>=beta) break;
+    }
+    return best;
+  }
+  let order=gen(b,hd,p,fly);
+  if(opts.only) order=order.filter(m=>m[0]===opts.only[0] && m[1]===opts.only[1]);
+  if(!order.length) return null;
+  let best=null;
+  for(let d=1; d<=opts.maxDepth; d++){
+    const sc=[]; let alpha=-1e9; const q=3-p;
+    for(const m of order){
+      const [f,t,r]=m;
+      if(f>=0) b[f]=0; else hd[p]--; b[t]=p; if(r>=0) b[r]=0;
+      const v=-nega(q, d-1, -1e9, -(alpha-(opts.noise||0.01)), 1);
+      if(r>=0) b[r]=q; b[t]=0; if(f>=0) b[f]=p; else hd[p]++;
+      if(stop) break;
+      sc.push([m,v]); if(v>alpha) alpha=v;
+    }
+    if(stop && sc.length<order.length){ if(!best) best=sc.length ? sc : order.map(m=>[m,0]); break; }
+    sc.sort((x,y)=>y[1]-x[1]); best=sc; order=sc.map(s=>s[0]);
+    if(sc[0][1]>9000 || sc[0][1]<-9000) break;
+  }
+  best.sort((x,y)=>y[1]-x[1]);
+  const top=best.filter(s=>s[1]>=best[0][1]-(opts.noise||0));
+  return top[Math.floor(Math.random()*top.length)][0];
+}
+let botPlan=null;
+
+/* ---------- local UI state ---------- */
+let sel=-1, animKey=null;
+
+Room.mount({
+  id: "dokuztas",
+  title: "Dokuz Taş",
+  icon: "🟤",
+  tagline: "Klasik dokuz taş: üçleme yap, rakibin taşını al!",
+  rules: [
+    "Herkesin 9 taşı var. Önce sırayla boş noktalara taş koyarsınız, sonra taşları çizgi boyunca komşu boş noktaya kaydırırsınız.",
+    "Bir çizgi üzerinde 3 taşını yan yana getirirsen (üçleme), rakibin bir taşını alırsın. Üçlemedeki taşlar, başka taşı yoksa alınabilir.",
+    "Uçma kuralı açıksa 3 taşı kalan oyuncu taşını istediği boş noktaya uçurabilir.",
+    "Taşı 2'ye düşen ya da hamle yapamayan kaybeder. Taş alınmadan 50 hamle geçerse berabere."
+  ],
+  setup: [{ key:"fly", label:"Uçma kuralı (3 taş kalınca)", choices:[[1,"Açık"],[0,"Kapalı"]], def:1 }],
+  init(R){
+    return { b: Array(24).fill(0), hd:[0,9,9], turn: R.starter, rm: false, last: null, mill: null, nc: 0, n: 0,
+      fly: R.settings.fly===0 ? 0 : 1, score: R.state && R.state.score || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && !g.over ? g.turn : null; },
+  onRound(){ sel=-1; animKey=null; botPlan=null; },
+  bot(R){
+    const g=R.state; if(!g || g.over || g.turn!==R.role) return null;
+    const p=P(R.role), lvl=R.botLevel;
+    if(g.rm){
+      const opts=removable(g.b, 3-p);
+      if(botPlan && botPlan.n===g.n && opts.includes(botPlan.r)) return { t:"rm", i: botPlan.r };
+      if(lvl==="kolay") return { t:"rm", i: opts[Math.floor(Math.random()*opts.length)] };
+      // re-plan: the stone has already moved; choose the best removal
+      const b=g.b.slice(); let best=opts[0], bv=-1e9;
+      for(const r of opts){ b[r]=0; const v=-evalPos(b, g.hd, 3-p, !!g.fly); b[r]=3-p; if(v>bv){ bv=v; best=r; } }
+      return { t:"rm", i: best };
+    }
+    let m;
+    if(lvl==="kolay"){
+      const all=gen(g.b.slice(), g.hd.slice(), p, !!g.fly);
+      m = Math.random()<.45 ? all[Math.floor(Math.random()*all.length)] : search(g, p, { maxDepth:1, time:20, noise:60 });
+    } else if(lvl==="orta") m = search(g, p, { maxDepth:2, time:30, noise:8 });
+    else m = search(g, p, { maxDepth:10, time:30 });
+    if(!m) return null;
+    botPlan = { n: g.n+1, r: m[2] };
+    return m[0]<0 ? { t:"place", i:m[1] } : { t:"move", f:m[0], i:m[1] };
+  },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(g.over || g.turn!==by || !a) return;
+    const p=P(by), q=3-p, i=a.i;
+    if(!Number.isInteger(i) || i<0 || i>23) return;
+    const sc = () => "Skor: " + R.nameOf("host") + " " + g.score.host + " – " + g.score.guest + " " + R.nameOf("guest");
+    const win = (who, why) => { g.over=1; g.score[who]++; R.setState(g); R.end({ winner: who, text: why + " " + sc() }); };
+    const pass = () => {
+      g.turn = ROLE(q);
+      if(total(g.b,g.hd,q)<3) return win(by, R.nameOf(ROLE(q))+" 2 taşa düştü.");
+      if(!steps(g.b,g.hd,q,g.fly).length) return win(by, R.nameOf(ROLE(q))+" hamle yapamıyor.");
+      if(g.hd[1]===0 && g.hd[2]===0 && g.nc>=NOCAP){ g.over=1; R.setState(g); R.end({ winner:null, text:"Taş alınmadan "+NOCAP+" hamle geçti. "+sc() }); return; }
+      R.setState(g);
+    };
+    if(g.rm){
+      if(a.t!=="rm" || g.b[i]!==q || !removable(g.b,q).includes(i)) return;
+      g.b[i]=0; g.rm=false; g.last.r=i; g.nc=0;
+      return pass();
+    }
+    let f=-1;
+    if(a.t==="place"){ if(g.hd[p]<=0 || g.b[i]) return; g.hd[p]--; }
+    else if(a.t==="move"){
+      f=a.f; if(g.hd[p]>0 || !Number.isInteger(f) || f<0 || f>23 || g.b[f]!==p || g.b[i]) return;
+      if(!canFly(g.b,g.hd,p,g.fly) && !ADJ[f].includes(i)) return;
+      g.b[f]=0;
+    } else return;
+    g.b[i]=p; g.n++; g.last={ f, t:i, r:-1, p }; g.mill=null;
+    if(g.hd[1]===0 && g.hd[2]===0 && f>=0) g.nc++;
+    const ms=millsAt(g.b,i);
+    if(ms.length){ g.mill=ms; if(cnt(g.b,q)){ g.rm=true; R.setState(g); return; } }
+    pass();
+  },
+  render(R, el){
+    const g=R.state; if(!g) return;
+    const me=P(R.role), op=3-me, mine=g.turn===R.role && !g.over, tp=P(g.turn);
+    const key=g.n+"_"+(g.last ? g.last.r : "") , fresh=key!==animKey; animKey=key;
+    if(!mine || g.rm || g.hd[me]>0) sel=-1;
+    if(sel>=0 && g.b[sel]!==me) sel=-1;
+    const fl = canFly(g.b,g.hd,me,g.fly);
+    const mySteps = mine && !g.rm ? steps(g.b,g.hd,me,g.fly) : [];
+    const movable = new Set(mySteps.filter(s=>s[0]>=0).map(s=>s[0]));
+    const dests = sel>=0 ? mySteps.filter(s=>s[0]===sel).map(s=>s[1]) : [];
+    const remv = mine && g.rm ? removable(g.b, op) : [];
+
+    el.innerHTML="";
+    const root=document.createElement("div"); root.className="dt"; el.appendChild(root);
+    const t=document.createElement("div");
+    t.className="turn "+(mine ? (g.rm ? "warn" : "me") : "them");
+    const opN=R.oppName;
+    t.textContent = g.over ? "Oyun bitti" : mine ? (g.rm ? "Üçleme! Bir taş al!" : "Sıra sende") : (g.rm ? opN+" üçleme yaptı, taş alıyor…" : "Sıra "+R.loc(opN));
+    root.appendChild(t);
+
+    const ply = role => {
+      const p=P(role), d=document.createElement("div"); d.className="ply "+role+(g.turn===role && !g.over ? " now":"");
+      const dot=document.createElement("i"); dot.className="hand"; dot.style.flex="none";
+      const nm=document.createElement("span"); nm.className="nm"; nm.textContent=R.nameOf(role);
+      const hand=document.createElement("div"); hand.className="hand";
+      for(let k=0;k<g.hd[p];k++){ const s=document.createElement("i"); s.className=p===1?"st-h":"st-g"; hand.appendChild(s); }
+      const inf=document.createElement("span"); inf.className="info";
+      inf.textContent = (g.hd[p] ? "elde "+g.hd[p]+" · " : "") + "tahtada " + cnt(g.b,p) + (canFly(g.b,g.hd,p,g.fly) ? " · uçar" : "");
+      const s=document.createElement("span"); s.className="sc"; s.textContent=g.score[role];
+      d.append(nm, hand, inf, s); return d;
+    };
+    root.appendChild(ply(R.other));
+
+    const pr=document.createElement("div"); pr.className="prompt";
+    if(g.over) pr.textContent="";
+    else if(mine){
+      if(g.rm) pr.innerHTML="Kırmızı halkalı <b>rakip taşlarından birine</b> dokun.";
+      else if(g.hd[me]>0) pr.innerHTML="Boş bir noktaya <b>taş koy</b> ("+g.hd[me]+" taşın kaldı).";
+      else if(sel<0) pr.innerHTML = fl ? "<b>Uçabilirsin!</b> Bir taşını seç." : "Oynatacağın <b>taşı seç</b>.";
+      else pr.innerHTML = fl ? "Taşı <b>istediğin boş noktaya</b> uçur." : "Gideceği <b>boş noktaya</b> dokun.";
+    } else pr.textContent = g.hd[tp]>0 ? opN+" taş koyuyor…" : opN+" taşını oynatıyor…";
+    root.appendChild(pr);
+
+    const bw=document.createElement("div"); bw.className="boardw";
+    const NS="http://www.w3.org/2000/svg";
+    const svg=document.createElementNS(NS,"svg"); svg.setAttribute("viewBox","-0.6 -0.6 7.2 7.2");
+    const mk=(tag, at, cls)=>{ const e=document.createElementNS(NS,tag); for(const k in at) e.setAttribute(k, at[k]); if(cls) e.setAttribute("class",cls); svg.appendChild(e); return e; };
+    const defs=document.createElementNS(NS,"defs");
+    defs.innerHTML='<radialGradient id="gh" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#ffd0dc"/><stop offset=".3" stop-color="#ff7f9c"/><stop offset=".75" stop-color="#e5466f"/><stop offset="1" stop-color="#a8264c"/></radialGradient>'+
+      '<radialGradient id="gg" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#d6eeff"/><stop offset=".3" stop-color="#71c2ff"/><stop offset=".75" stop-color="#3a8fe0"/><stop offset="1" stop-color="#1f5fa8"/></radialGradient>';
+    svg.appendChild(defs);
+    [0,1,2].forEach(k=>mk("rect",{x:k,y:k,width:6-2*k,height:6-2*k,rx:.04},"ln"));
+    [[3,0,3,2],[3,4,3,6],[0,3,2,3],[4,3,6,3]].forEach(l=>mk("line",{x1:l[0],y1:l[1],x2:l[2],y2:l[3]},"ln"));
+    XY.forEach(([x,y])=>mk("circle",{cx:x,cy:y,r:.11},"pt"));
+    if(g.mill) g.mill.forEach(mi=>{ const m=MILLS[mi], a=XY[m[0]], c=XY[m[2]]; mk("line",{x1:a[0],y1:a[1],x2:c[0],y2:c[1]},"mill"+(fresh&&g.rm?" fresh":"")); });
+    if(g.last && g.last.f>=0){ const a=XY[g.last.f]; mk("circle",{cx:a[0],cy:a[1],r:.2},"lastr").setAttribute("stroke-dasharray",".12 .1"); }
+    for(let i=0;i<24;i++){
+      const v=g.b[i]; if(!v) continue; const [x,y]=XY[i];
+      const grp=document.createElementNS(NS,"g"); let cls="stone"+(i===sel?" sel":"");
+      if(fresh && g.last && g.last.t===i && !(g.last.r>=0 && !g.rm)){
+        if(g.last.f>=0){ const [fx,fy]=XY[g.last.f]; grp.style.setProperty("--dx",(fx-x)+"px"); grp.style.setProperty("--dy",(fy-y)+"px"); cls+=" slide"; }
+        else cls+=" popin";
+      }
+      grp.setAttribute("class",cls);
+      const c=document.createElementNS(NS,"circle"); c.setAttribute("cx",x); c.setAttribute("cy",y); c.setAttribute("r",.36);
+      c.setAttribute("fill", v===1?"url(#gh)":"url(#gg)"); c.setAttribute("stroke","#0006"); c.setAttribute("stroke-width",".03");
+      grp.appendChild(c); svg.appendChild(grp);
+      if(g.last && g.last.t===i) mk("circle",{cx:x,cy:y,r:.12},"").setAttribute("fill","#ffffff55");
+      if(movable.has(i) && sel<0) mk("circle",{cx:x,cy:y,r:.43},"canm");
+      if(i===sel) mk("circle",{cx:x,cy:y,r:.47},"selr");
+      if(remv.includes(i)) mk("circle",{cx:x,cy:y,r:.45},"rmr");
+    }
+    if(fresh && g.last && g.last.r>=0 && !g.rm){ const [x,y]=XY[g.last.r]; const c=mk("circle",{cx:x,cy:y,r:.36},"gone"); c.setAttribute("fill", g.last.p===1?"url(#gg)":"url(#gh)"); }
+    dests.forEach(i=>{ const [x,y]=XY[i]; mk("circle",{cx:x,cy:y,r:.17},"dst"); });
+    if(mine) for(let i=0;i<24;i++){
+      const [x,y]=XY[i]; const tp_=mk("circle",{cx:x,cy:y,r:.5},"tap");
+      tp_.addEventListener("click", ()=>tap(i));
+    }
+    bw.appendChild(svg); root.appendChild(bw);
+    root.appendChild(ply(R.role));
+    const lg=document.createElement("div"); lg.className="legend";
+    lg.textContent="Uçma kuralı: "+(g.fly?"açık":"kapalı")+" · Taş alınmadan hamle: "+g.nc+"/"+NOCAP;
+    root.appendChild(lg);
+
+    function tap(i){
+      if(g.rm){ if(remv.includes(i)) R.act({t:"rm", i}); else if(g.b[i]===op) R.toast("Üçlemedeki taş alınamaz"); return; }
+      if(g.hd[me]>0){ if(!g.b[i]) R.act({t:"place", i}); return; }
+      if(g.b[i]===me){ if(!movable.has(i)){ R.toast("Bu taşın gidecek yeri yok"); sel=-1; } else sel = sel===i ? -1 : i; R.render(); return; }
+      if(!g.b[i] && sel>=0){ if(dests.includes(i)){ const f=sel; sel=-1; R.act({t:"move", f, i}); } else R.toast(fl ? "Boş bir nokta seç" : "Sadece komşu boş noktaya gidebilir"); return; }
+    }
+  }
+});
+})();
+</script>
+</body>
+</html>

@@ -379,7 +379,7 @@ function mount(game){
     endov.classList.remove("hidden");
     const c=el("div","card pop");
     const won=e.winner===me.role, draw=!e.winner;
-    c.appendChild(el("p","big", draw ? "🤝" : won ? "🏆" : "💫"));
+    c.appendChild(el("p","endbig", draw ? "🤝" : won ? "🏆" : "💫"));
     c.appendChild(el("h1",null, draw ? "Berabere" : won ? "Kazandın!" : R.nameOf(e.winner)+" kazandı"));
     if(e.text) c.appendChild(el("p","sub",e.text)).style.margin="8px 0 0";
     const iAsked=env.rematch && env.rematch[me.role], theyAsked=env.rematch && env.rematch[other(me.role)];

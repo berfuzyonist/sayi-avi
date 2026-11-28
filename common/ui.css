@@ -73,4 +73,4 @@ input.txt:focus{border-color:var(--acc)}
 /* end overlay */
 .endov{position:fixed;inset:0;background:#0009;backdrop-filter:blur(4px);z-index:20;display:flex;align-items:center;justify-content:center;padding:20px}
 .endov .card{width:100%;max-width:420px;text-align:center}
-.endov .big{font-size:60px;margin:0}
+.endov .endbig{font-size:60px;margin:0}

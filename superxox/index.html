@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Süper XOX</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.ux{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.ux .score{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px}
+.ux .sp{display:flex;align-items:center;gap:7px;padding:7px 11px;border-radius:14px;background:#0003;border:1px solid var(--line);font-weight:800;min-width:0;transition:border-color .3s,box-shadow .3s}
+.ux .sp.now{border-color:currentColor;box-shadow:0 0 16px -4px currentColor}
+.ux .sp.host{color:var(--p1)} .ux .sp.guest{color:var(--p2)}
+.ux .sp b{font-size:21px;color:var(--text);font-variant-numeric:tabular-nums}
+.ux .sp .nm{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.ux .sp .mk{font-size:17px}
+.ux .sp small{font-weight:600;color:var(--mute);font-size:12px}
+.ux .dash{color:var(--mute);font-weight:700}
+.ux .hint{text-align:center;font-size:14px;color:var(--mute);margin:-4px 0 10px;min-height:20px}
+.ux .hint b{color:var(--text)}
+.big{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding:8px;border-radius:20px;max-width:420px;margin:0 auto;
+  background:linear-gradient(160deg,#3e3378,#2a2360 55%,#211a4c);box-shadow:0 14px 34px #0008, inset 0 2px 0 #ffffff1f}
+.sb{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:4px;border-radius:12px;background:#15112a;
+  border:2px solid transparent;transition:opacity .25s,border-color .25s,box-shadow .25s,transform .25s}
+.sb.dim{opacity:.42}
+.sb.act{border-color:var(--hc);box-shadow:0 0 0 1px var(--hc),0 0 18px -2px var(--hc);animation:breathe 1.6s ease-in-out infinite}
+@keyframes breathe{50%{box-shadow:0 0 0 1px var(--hc),0 0 6px -2px var(--hc)}}
+.sb.wl{border-color:#fff;box-shadow:0 0 22px 2px #ffffffaa}
+.c{aspect-ratio:1;min-width:0;border-radius:7px;background:#2a2347;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:clamp(15px,5vw,22px);line-height:1;transition:background .15s}
+.sb.act .c.e{background:#352c5e;cursor:pointer}
+.sb.act .c.e:active{background:#4a3f80;transform:scale(.92)}
+.c.ph{color:var(--p1)} .c.pg{color:var(--p2)}
+.c.last{box-shadow:0 0 0 2px #ffffffaa inset;background:#3a3166}
+.c span.new{animation:pop .3s ease}
+.sb .ov{position:absolute;inset:0;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:74px;font-weight:900;pointer-events:none;
+  background:#120f22cc;backdrop-filter:blur(1px)}
+.sb .ov.ph{color:var(--p1);text-shadow:0 0 18px #ff6f9188} .sb .ov.pg{color:var(--p2);text-shadow:0 0 18px #5fb8ff88}
+.sb .ov.d{color:var(--mute);font-size:40px}
+.sb .ov.new{animation:stamp .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes stamp{0%{transform:scale(2.2);opacity:0}100%{transform:scale(1);opacity:1}}
+.ux .legend{display:flex;justify-content:center;gap:14px;margin-top:12px;font-size:13px;color:var(--mute);text-align:center}
+.ux .turn .mk{font-weight:900}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const L3 = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const BNAME = ["sol üstteki","üstteki","sağ üstteki","soldaki","ortadaki","sağdaki","sol alttaki","alttaki","sağ alttaki"];
+const POSW = [1.2,1,1.2,1,1.5,1,1.2,1,1.2];
+// cell index = board*9 + pos
+function smallWin(b, k){ const o=k*9; for(const l of L3){ const v=b[o+l[0]]; if(v && v===b[o+l[1]] && v===b[o+l[2]]) return v; } return 0; }
+function smallFull(b, k){ const o=k*9; for(let i=0;i<9;i++) if(!b[o+i]) return false; return true; }
+function bigWin(w){ for(const l of L3){ const v=w[l[0]]; if((v===1||v===2) && v===w[l[1]] && v===w[l[2]]) return l; } return null; }
+function legal(b, w, nx){
+  const out=[];
+  if(nx>=0 && !w[nx]){ for(let i=0;i<9;i++) if(!b[nx*9+i]) out.push(nx*9+i); return out; }
+  for(let k=0;k<9;k++) if(!w[k]) for(let i=0;i<9;i++) if(!b[k*9+i]) out.push(k*9+i);
+  return out;
+}
+function count(w, v){ let n=0; for(const x of w) if(x===v) n++; return n; }
+
+/* ---------- robot search ---------- */
+function evalPos(b, w, p){          // from p's point of view
+  const q=3-p, sv=new Array(9);
+  for(let k=0;k<9;k++){
+    if(w[k]===p){ sv[k]=1; continue; } if(w[k]===q){ sv[k]=-1; continue; } if(w[k]===3){ sv[k]=null; continue; }
+    let s=0; const o=k*9;
+    for(const l of L3){ let m=0,t=0; for(const i of l){ const v=b[o+i]; if(v===p) m++; else if(v===q) t++; }
+      if(!t) s += m===2 ? .22 : m===1 ? .04 : 0; if(!m) s -= t===2 ? .22 : t===1 ? .04 : 0; }
+    sv[k]=Math.max(-.75, Math.min(.75, s));
+  }
+  let sc=0;
+  for(const l of L3){
+    let P=1,Q=1;
+    for(const k of l){ const s=sv[k]; if(s===null){ P=0; Q=0; break; } P*= (1+s)/2; Q*= (1-s)/2; }
+    sc += (P-Q)*100;
+  }
+  for(let k=0;k<9;k++) if(sv[k]!==null) sc += sv[k]*POSW[k]*6;
+  return sc;
+}
+function search(st, p, opts){
+  const b=st.b.slice(), w=st.w.slice(); const t0=performance.now(); let stop=false, nodes=0;
+  const lim=opts.time||40;
+  function nega(nx, side, depth, alpha, beta, ply){
+    if((++nodes & 15)===0 && performance.now()-t0>lim) stop=true;
+    if(stop) return 0;
+    const mv=legal(b,w,nx);
+    if(!mv.length){ const d=count(w,side)-count(w,3-side); return d>0 ? 9000-ply : d<0 ? ply-9000 : 0; }
+    if(depth===0) return evalPos(b,w,side);
+    let best=-1e9;
+    for(const c of mv){
+      const k=(c/9)|0; b[c]=side; let ww=0;
+      const sw=smallWin(b,k); if(sw) ww=sw; else if(smallFull(b,k)) ww=3;
+      w[k]=ww;
+      let v;
+      if(ww===side && bigWin(w)) v=10000-ply;
+      else v=-nega(w[c%9] ? -1 : c%9, 3-side, depth-1, -beta, -alpha, ply+1);
+      w[k]=0; b[c]=0;
+      if(stop) return 0;
+      if(v>best) best=v; if(v>alpha) alpha=v; if(alpha>=beta) break;
+    }
+    return best;
+  }
+  const root=legal(b,w,st.nx);
+  let order=root.slice(), bestMove=root[0], bestScores=null;
+  for(let d=1; d<=opts.maxDepth; d++){
+    const scores=[]; let alpha=-1e9;
+    for(const c of order){
+      const k=(c/9)|0; b[c]=p; let ww=0; const sw=smallWin(b,k); if(sw) ww=sw; else if(smallFull(b,k)) ww=3; w[k]=ww;
+      let v; if(ww===p && bigWin(w)) v=10000; else v=-nega(w[c%9] ? -1 : c%9, 3-p, d-1, -1e9, -(alpha-(opts.noise||0.01)), 1);
+      w[k]=0; b[c]=0;
+      if(stop) break;
+      scores.push([c,v]); if(v>alpha) alpha=v;
+    }
+    if(stop && scores.length<order.length) { if(scores.length && bestScores===null) bestScores=scores; break; }
+    bestScores=scores; scores.sort((a,c)=>c[1]-a[1]); order=scores.map(s=>s[0]);
+  }
+  bestScores.sort((a,c)=>c[1]-a[1]);
+  if(opts.noise){ const top=bestScores.filter(s=>s[1]>=bestScores[0][1]-opts.noise); bestMove=top[Math.floor(Math.random()*top.length)][0]; }
+  else { const top=bestScores.filter(s=>s[1]===bestScores[0][1]); bestMove=top[Math.floor(Math.random()*top.length)][0]; }
+  return bestMove;
+}
+
+let animKey=null, lastShownW=null;
+
+Room.mount({
+  id: "superxox",
+  title: "Süper XOX",
+  icon: "#️⃣",
+  tagline: "Dokuz küçük XOX, bir büyük oyun. Her hamle rakibini bir tahtaya gönderir.",
+  rules: [
+    "Büyük tahtada 9 küçük XOX var. Küçük bir tahtayı kazanmak için orada 3'lü dizersin.",
+    "Hamleni küçük tahtanın hangi karesine yaparsan, rakip büyük tahtada o konumdaki tahtaya oynamak zorundadır.",
+    "Gönderildiğin tahta kazanılmış ya da doluysa istediğin tahtaya oynayabilirsin.",
+    "Yan yana, alt alta ya da çapraz 3 küçük tahtayı kazanan oyunu alır.",
+    "Hiç boş tahta kalmazsa daha çok küçük tahta kazanan kazanır; eşitse berabere."
+  ],
+  init(R){
+    return { b: Array(81).fill(0), w: Array(9).fill(0), nx: -1, turn: R.starter, x: R.starter, last: -1, win: null, n: 0,
+      score: R.state && R.state.score || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && !g.win ? g.turn : null; },
+  onRound(){ animKey=null; lastShownW=null; },
+  bot(R){
+    const g=R.state; if(!g || g.win || g.turn!==R.role) return null;
+    const p = R.role===g.x ? 1 : 2, lvl=R.botLevel;
+    const mv=legal(g.b,g.w,g.nx); if(!mv.length) return null;
+    if(lvl==="kolay"){
+      if(Math.random()<.5) return { i: mv[Math.floor(Math.random()*mv.length)] };
+      return { i: search(g, p, { maxDepth:1, time:20, noise:25 }) };
+    }
+    if(lvl==="orta") return { i: search(g, p, { maxDepth: g.n<4 ? 2 : 3, time:30, noise:4 }) };
+    return { i: search(g, p, { maxDepth: 12, time: 32 }) };
+  },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(g.win || g.turn!==by) return;
+    const c = a && a.i;
+    if(!Number.isInteger(c) || !legal(g.b,g.w,g.nx).includes(c)) return;
+    const p = by===g.x ? 1 : 2, k=(c/9)|0;
+    g.b[c]=p; g.last=c; g.n++;
+    const sw=smallWin(g.b,k); if(sw) g.w[k]=sw; else if(smallFull(g.b,k)) g.w[k]=3;
+    g.nx = g.w[c%9] ? -1 : c%9;
+    const sc = () => "Skor: " + R.nameOf("host") + " " + g.score.host + " – " + g.score.guest + " " + R.nameOf("guest");
+    const bw = bigWin(g.w);
+    if(bw){ g.win=bw; g.score[by]++; R.setState(g); R.end({ winner: by, text: "Üç tahtayı dizdi! " + sc() }); return; }
+    if(!legal(g.b,g.w,g.nx).length){
+      const me=count(g.w,p), op=count(g.w,3-p);
+      g.win=[];
+      if(me===op){ R.setState(g); R.end({ winner:null, text:"Boş tahta kalmadı, kazanılan tahtalar eşit (" + me + "–" + op + "). " + sc() }); return; }
+      const wnr = me>op ? by : (by==="host"?"guest":"host"); g.score[wnr]++;
+      R.setState(g); R.end({ winner: wnr, text: "Boş tahta kalmadı; daha çok tahta kazanan alır (" + Math.max(me,op) + "–" + Math.min(me,op) + "). " + sc() }); return;
+    }
+    g.turn = by==="host" ? "guest" : "host";
+    R.setState(g);
+  },
+  render(R, el){
+    const g = R.state; if(!g) return;
+    const myP = R.role===g.x ? 1 : 2, mine = g.turn===R.role && !g.win;
+    const sym = v => v===1 ? "✕" : "◯";
+    const pc = v => (v===1) === (g.x==="host") ? "ph" : "pg";
+    const turnP = g.turn===g.x ? 1 : 2;
+    const act = g.win ? [] : (g.nx>=0 && !g.w[g.nx]) ? [g.nx] : [0,1,2,3,4,5,6,7,8].filter(k=>!g.w[k]);
+    const hc = g.turn==="host" ? "var(--p1)" : "var(--p2)";
+    const key = g.n+"_"+g.last, fresh = key!==animKey; animKey=key;
+    const prevW = lastShownW; lastShownW = g.w.slice();
+
+    el.innerHTML="";
+    const root=document.createElement("div"); root.className="ux"; el.appendChild(root);
+    const t=document.createElement("div"); t.className="turn "+(mine?"me":"them");
+    t.innerHTML = g.win ? "Oyun bitti" : mine ? 'Sıra sende <span class="mk">'+sym(myP)+'</span>' : "Sıra "+esc(R.loc(R.oppName))+' <span class="mk">'+sym(turnP)+'</span>';
+    root.appendChild(t);
+
+    const sc=document.createElement("div"); sc.className="score";
+    const pl = role => { const p = role===g.x ? 1 : 2; const d=document.createElement("div");
+      d.className="sp "+role+(g.turn===role && !g.win ? " now":"");
+      d.innerHTML='<span class="mk">'+sym(p)+'</span><span class="nm"></span><b>'+g.score[role]+'</b><small>'+count(g.w,p)+'▦</small>';
+      d.querySelector(".nm").textContent=R.nameOf(role); return d; };
+    const dash=document.createElement("span"); dash.className="dash"; dash.textContent="–";
+    sc.append(pl("host"), dash, pl("guest")); root.appendChild(sc);
+
+    const h=document.createElement("div"); h.className="hint";
+    if(!g.win){
+      const who = mine ? "" : esc(R.oppName)+" ";
+      if(act.length===1) h.innerHTML = (mine ? "Oynayacağın tahta: " : who+"şu tahtaya oynayacak: ") + "<b>"+BNAME[act[0]]+"</b>";
+      else h.innerHTML = g.n===0 ? (mine ? "İlk hamle: <b>istediğin yere</b> oyna" : who+"ilk hamleyi yapıyor") : (mine ? "Serbestsin: <b>parlayan herhangi bir tahtaya</b> oyna" : who+"istediği tahtaya oynayabilir");
+    } else h.textContent = g.win.length ? "Kazanan üçlü parlıyor" : "Tahtalar tükendi";
+    root.appendChild(h);
+
+    const big=document.createElement("div"); big.className="big";
+    for(let k=0;k<9;k++){
+      const s=document.createElement("div");
+      s.className="sb"+(act.includes(k) ? " act" : (!g.win ? " dim" : ""))+(g.win && g.win.includes(k) ? " wl":"");
+      s.style.setProperty("--hc", hc);
+      for(let i=0;i<9;i++){
+        const c=k*9+i, v=g.b[c], d=document.createElement("div");
+        d.className="c"+(v ? " "+pc(v) : " e")+(c===g.last?" last":"");
+        if(v){ const sp=document.createElement("span"); sp.textContent=sym(v); if(c===g.last && fresh) sp.className="new"; d.appendChild(sp); }
+        else if(mine && act.includes(k)) d.onclick=()=>R.act({i:c});
+        s.appendChild(d);
+      }
+      if(g.w[k]){
+        const o=document.createElement("div"); const wv=g.w[k];
+        o.className="ov "+(wv===3?"d":pc(wv))+(prevW && !prevW[k] ? " new":"");
+        o.textContent = wv===3 ? "=" : sym(wv); s.appendChild(o);
+      }
+      big.appendChild(s);
+    }
+    root.appendChild(big);
+    const lg=document.createElement("div"); lg.className="legend";
+    lg.textContent="Sen: "+sym(myP)+" · ▦ = kazanılan küçük tahta";
+    root.appendChild(lg);
+  }
+});
+function esc(s){ return String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+})();
+</script>
+</body>
+</html>
