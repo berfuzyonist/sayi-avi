@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Çiz Bil</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.cb-info{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 8px;font-weight:800;font-size:15px}
+.cb-info .who{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:38%}
+.cb-info .mid{color:var(--mute);font-size:13px;font-weight:700;text-align:center}
+.timer{height:8px;border-radius:99px;background:#0004;border:1px solid var(--line);overflow:hidden;margin-bottom:8px}
+.timer i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--ok),var(--warn));transition:width .25s linear}
+.timer.low i{background:linear-gradient(90deg,#ff4d6d,var(--acc))}
+.wordline{text-align:center;min-height:30px;font-weight:900;font-size:20px;letter-spacing:1px;margin-bottom:8px;display:flex;align-items:center;justify-content:center;gap:10px}
+.wordline .sec{font-size:15px;color:var(--mute);font-weight:800;font-variant-numeric:tabular-nums;min-width:40px}
+.wordline .sec.low{color:var(--acc)}
+.blanks{letter-spacing:5px;color:var(--text)}
+.wordline .dl{font-size:11px;padding:3px 8px;border-radius:99px;background:var(--card2);border:1px solid var(--line);color:var(--mute);letter-spacing:0}
+.board{position:relative;width:100%;aspect-ratio:1;border-radius:18px;overflow:hidden;background:#fffdf7;box-shadow:0 10px 30px #0006,inset 0 0 0 1px #0002}
+.board canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:18px;text-align:center;
+  background:#140f24d0;backdrop-filter:blur(2px);color:var(--text);animation:pop .3s ease}
+.ov h2{margin:0;font-size:20px}
+.ov .sub{margin:0}
+.ov .big{font-size:56px;line-height:1}
+.ov .word{font-size:30px;font-weight:900;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.choice{width:100%;display:flex;align-items:center;justify-content:space-between;background:var(--card2);border:1px solid var(--line);border-radius:14px;
+  padding:13px 14px;font-size:19px;font-weight:800;cursor:pointer;transition:transform .1s}
+.choice:active{transform:scale(.96)}
+.choice small{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px}
+.lv0{background:#4fd1a533;color:var(--ok)} .lv1{background:#ffd16633;color:var(--warn)} .lv2{background:#ff6f9133;color:var(--acc)}
+.pts{display:flex;gap:10px;justify-content:center;font-weight:800}
+.pts span{padding:5px 12px;border-radius:99px;background:#0004}
+.tools{margin-top:10px}
+.swatches{display:flex;gap:6px;justify-content:space-between}
+.sw{flex:1;aspect-ratio:1;max-width:38px;border-radius:50%;border:2px solid #fff3;cursor:pointer;transition:transform .12s}
+.sw.on{transform:scale(1.18);border-color:#fff;box-shadow:0 0 0 2px var(--acc)}
+.sw.er{background:#fffdf7 !important;display:flex;align-items:center;justify-content:center;font-size:16px}
+.trow{display:flex;gap:8px;margin-top:10px;align-items:center}
+.sizes{display:flex;gap:6px;flex:1}
+.sz{flex:1;height:44px;border-radius:12px;background:var(--card2);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.sz i{display:block;border-radius:50%;background:var(--text)}
+.sz.on{border-color:var(--acc);background:#ff6f9122}
+.tb{height:44px;padding:0 12px;border-radius:12px;background:var(--card2);border:1px solid var(--line);color:var(--text);font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
+.tb:active{transform:scale(.95)}
+.gbox{display:flex;gap:8px;margin-top:10px}
+.gbox input{flex:1;min-width:0}
+.gbox .btn{width:auto;margin:0;padding:0 18px}
+.log{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;min-height:10px}
+.log span{padding:5px 10px;border-radius:99px;background:#0003;border:1px solid var(--line);font-size:14px;animation:pop .25s ease}
+.log span.r0{opacity:.6} .log span.r1{color:var(--mute);text-decoration:line-through}
+.log span.r2{border-color:var(--warn);color:var(--warn)} .log span.r3{border-color:var(--ok);color:var(--ok);font-weight:800}
+.giveup{display:block;margin:10px auto 0;background:none;border:0;color:var(--mute);font-size:13px;text-decoration:underline;cursor:pointer;font-family:inherit}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+/* ---------- words (easy / medium / hard) ---------- */
+const WORDS = [
+ "elma,armut,muz,çilek,kiraz,karpuz,havuç,ev,araba,güneş,ay,yıldız,bulut,ağaç,çiçek,balık,kedi,köpek,kuş,yılan,top,şemsiye,gözlük,saat,ayakkabı,şapka,kalp,göz,el,ayak,kitap,kalem,makas,anahtar,kapı,pencere,masa,sandalye,yatak,bardak,çatal,kaşık,tabak,telefon,televizyon,bisiklet,uçak,gemi,tren,balon,pasta,dondurma,pizza,yumurta,ekmek,mum,lamba,dağ,deniz,yağmur,şimşek,kardan adam,gökkuşağı,kelebek,örümcek,arı,tavşan,fil,zürafa,ördek,tavuk,inek,at,aslan,kaplumbağa,salyangoz,mantar,çadır,gitar,davul,hediye,mektup,taç,robot,roket,kaktüs,yaprak,ateş,kemik,diş,burun,bulut,çorba,üzüm".split(","),
+ "deniz feneri,köprü,cami,kale,piramit,palmiye,ada,volkan,şelale,plaj,havuz,salıncak,kaydırak,paraşüt,helikopter,denizaltı,itfaiye,ambulans,traktör,otobüs,kamyon,korsan,deniz kızı,cadı,hayalet,prenses,şövalye,kral,astronot,aşçı,doktor,palyaço,sihirbaz,dinozor,ejderha,penguen,ahtapot,köpekbalığı,balina,deve,kanguru,maymun,baykuş,papağan,karınca,solucan,kurbağa,timsah,panda,sincap,kirpi,fener,pusula,harita,dürbün,mikroskop,mıknatıs,ampul,pil,priz,fırın,buzdolabı,çamaşır makinesi,süpürge,ütü,diş fırçası,tarak,ayna,yastık,valiz,sırt çantası,cüzdan,yüzük,kolye,kravat,eldiven,atkı,çorap,terlik,çaydanlık,simit,döner,lahmacun,baklava,hamburger,patlamış mısır,kurabiye,nazar boncuğu,hamsi,kardan kale,uzaylı,stetoskop".split(","),
+ "uyumak,koşmak,yüzmek,dans etmek,şarkı söylemek,ağlamak,gülmek,hapşırmak,esnemek,uçurtma uçurmak,balık tutmak,kayak yapmak,sörf yapmak,kamp yapmak,piknik,düğün,doğum günü,ameliyat,hastane,tatil,alışveriş,yemek yapmak,bulaşık yıkamak,selfie çekmek,araba sürmek,merdiven çıkmak,kahve içmek,kitap okumak,resim yapmak,fotoğraf çekmek,futbol,basketbol,tenis,boks,yoga,satranç,saklambaç,ip atlamak,deprem,fırtına,gece,sonbahar,kış,ilkbahar,rüya,müzik,saklanmak,düşmek,tırmanmak,zıplamak,el sıkışmak,sarılmak,evlenme teklifi,sinema,konser,trafik,asansör,yürüyen merdiven,hazine,uzay,gol,penaltı,horlamak,diş fırçalamak,çay demlemek,kar topu,ev taşımak,bahçe sulamak,sirk,lunapark".split(",")
+];
+const DUR = 80000, RESULT_MS = 4800, MULT = [1, 1.5, 2], LVN = ["Kolay","Orta","Zor"];
+const COLORS = ["#1b1b24","#e63946","#ff8c1a","#ffd23f","#2bb24c","#2f80ed","#8e44ad","#8b5a2b","#ff7eb6","#fffdf7"];
+const ERASER = 9, SIZES = [6, 14, 30];
+const clone = o => JSON.parse(JSON.stringify(o));
+const oth = r => r==="host" ? "guest" : "host";
+
+/* ---------- helpers ---------- */
+const fold = s => String(s||"").toLocaleLowerCase("tr").replace(/[çğıöşüâî]/g, c => ({ç:"c",ğ:"g",ı:"i",ö:"o",ş:"s",ü:"u",â:"a",î:"i"})[c]).replace(/[^a-z0-9]/g, "");
+function lev(a, b){ if(Math.abs(a.length-b.length)>1) return 9; const d=[]; for(let i=0;i<=a.length;i++){ d[i]=[i]; } for(let j=1;j<=b.length;j++) d[0][j]=j;
+  for(let i=1;i<=a.length;i++) for(let j=1;j<=b.length;j++) d[i][j]=Math.min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)); return d[a.length][b.length]; }
+function judge(guess, word){ const g=fold(guess), w=fold(word); if(!g) return 1; if(g===w) return 3; if(w.length>=4 && (lev(g,w)<=1 || (g.length>w.length && g.includes(w)))) return 2; return 1; }
+const B36 = "0123456789abcdefghijklmnopqrstuvwxyz";
+function enc(p){ let s=""; for(const v of p){ s += B36[(v/36|0)%36] + B36[v%36]; } return s; }
+function dec(s){ const out=[]; if(typeof s!=="string") return out; for(let i=0;i+1<s.length;i+=2){ const v=B36.indexOf(s[i])*36+B36.indexOf(s[i+1]); out.push(Math.max(0,Math.min(999,v))); } return out.length%2 ? out.slice(0,-1) : out; }
+function simplify(p, eps){ // Ramer–Douglas–Peucker on flat [x,y,...]
+  const n=p.length/2; if(n<=2) return p.slice(); const keep=new Uint8Array(n); keep[0]=keep[n-1]=1; const st=[[0,n-1]];
+  while(st.length){ const [a,b]=st.pop(); let md=0, mi=-1; const ax=p[a*2], ay=p[a*2+1], bx=p[b*2], by=p[b*2+1], dx=bx-ax, dy=by-ay, L=Math.hypot(dx,dy);
+    for(let i=a+1;i<b;i++){ const d = (dx||dy) ? Math.abs(dy*p[i*2]-dx*p[i*2+1]+bx*ay-by*ax)/L : Math.hypot(p[i*2]-ax, p[i*2+1]-ay); if(d>md){ md=d; mi=i; } }
+    if(md>eps && mi>0){ keep[mi]=1; st.push([a,mi],[mi,b]); } }
+  const out=[]; for(let i=0;i<n;i++) if(keep[i]) out.push(p[i*2], p[i*2+1]); return out; }
+function pickWords(used){
+  return WORDS.map(list => { const free = list.filter(w => !used.includes(w)); const src = free.length ? free : list; return src[Math.floor(Math.random()*src.length)]; });
+}
+
+/* ---------- local (per phone) state ---------- */
+let Rg = null, ui = null, hostTimer = null, tickTimer = null;
+let cur = { t:-1, strokes:[], nextId:1, active:null };      // drawer's own strokes
+let view = { t:-1, map:new Map(), clearU:0, asked:false };   // guesser's received strokes
+let tool = { c:0, w:1 };
+let verdictSent = {}, revealSent = 0, seenStart = {};
+let dirty = false;
+
+function key(R, k){ return k; }
+function commit(R, g){ if(g.phase==="draw") g.el = Date.now() - g.t0; R.setState(g); }
+function drawerWord(R, t){ return R.store.get("w"+t, null); }
+
+function finish(R, g, ok, word){
+  g.phase = "result"; g.rAt = Date.now(); g.word = word || null; g.got = ok ? 1 : 0; g.pts = null;
+  if(ok){
+    const rem = Math.max(0, DUR - (Date.now() - g.t0)) / 1000, m = MULT[g.d] || 1, guesser = oth(g.drawer);
+    const pg = Math.round((20 + rem) * m), pd = Math.round((10 + rem/2) * m);
+    g.sc[guesser] += pg; g.sc[g.drawer] += pd; g.pts = { g: pg, d: pd }; g.ok++;
+  }
+}
+function nextTurn(R, g){
+  if(g.t + 1 >= g.turns){
+    const ng = clone(g); ng.phase = "over"; const w = ng.sc.host>ng.sc.guest ? "host" : ng.sc.guest>ng.sc.host ? "guest" : null;
+    if(w) ng.wins[w]++; R.setState(ng);
+    R.end({ winner: w, text: R.nameOf("host")+" "+ng.sc.host+" – "+ng.sc.guest+" "+R.nameOf("guest")+" · Bilinen çizim: "+ng.ok+"/"+ng.turns });
+    return;
+  }
+  const ng = clone(g); ng.t++; ng.drawer = oth(g.drawer); ng.phase = "choose"; ng.d = null; ng.pat = null; ng.word = null; ng.got = 0; ng.pts = null;
+  ng.log = []; ng.t0 = 0; ng.el = 0; R.setState(ng);
+}
+function ensureHostTimer(R){
+  if(!R.isHost || hostTimer) return;
+  hostTimer = setInterval(() => {
+    const R = Rg, g = R && R.state; if(!g || R.ended) return;
+    if(g.phase==="draw" && Date.now() - g.t0 > DUR){
+      const ng = clone(g); finish(R, ng, false, g.drawer==="host" ? drawerWord(R, g.t) : null); R.setState(ng); R.toast("Süre doldu!");
+    } else if(g.phase==="result" && Date.now() - g.rAt > RESULT_MS && (g.word || Date.now() - g.rAt > RESULT_MS + 6000)) nextTurn(R, g);
+  }, 300);
+}
+
+Room.mount({
+  id: "cizbil",
+  title: "Çiz Bil",
+  icon: "✏️",
+  tagline: "Biri çizer, diğeri bilir. Kelime yok, konuşmak yok!",
+  rules: [
+    "Çizen, üç kelimeden birini seçer (kolay, orta, zor) ve parmağıyla çizer. Harf, rakam yazmak yok!",
+    "Diğeri çizimi canlı izler ve tahminlerini yazar; 80 saniye süre var.",
+    "Bilinince ikiniz de puan alırsınız: ne kadar hızlı ve kelime ne kadar zorsa o kadar çok puan. Bilen daha çok kazanır.",
+    "Her turda roller değişir. Turlar bitince en çok puanı olan kazanır."
+  ],
+  setup: [ { key:"turns", label:"Tur sayısı (sırayla çizersiniz)", choices:[[4,"4 tur"],[6,"6 tur"],[8,"8 tur"]], def:6 } ],
+  init(R){
+    const prev = R.state;
+    return { turns: R.settings.turns || 6, t:0, drawer: R.starter, phase:"choose", d:null, pat:null, t0:0, el:0, log:[], li:0,
+      sc:{host:0,guest:0}, word:null, got:0, pts:null, rAt:0, ok:0, wins: prev && prev.wins || {host:0,guest:0} };
+  },
+  turnOf(g){ return g && g.phase==="choose" ? g.drawer : null; },
+  onRound(R){ cur = { t:-1, strokes:[], nextId:1, active:null }; view = { t:-1, map:new Map(), clearU:0, asked:false }; verdictSent = {}; revealSent = 0; },
+  onAction(R, by, a){
+    const g = R.state; if(!g || !a) return;
+    const guesser = oth(g.drawer);
+    if(a.choose != null){
+      if(g.phase!=="choose" || by!==g.drawer || a.t!==g.t) return;
+      const d = a.choose; if(![0,1,2].includes(d)) return;
+      const pat = Array.isArray(a.pat) ? a.pat.filter(Number.isInteger).slice(0,4).map(x=>Math.max(1,Math.min(20,x))) : [];
+      if(!pat.length) return;
+      const ng = clone(g); ng.phase = "draw"; ng.d = d; ng.pat = pat; ng.t0 = Date.now(); ng.log = []; commit(R, ng); return;
+    }
+    if(a.guess != null){
+      if(g.phase!=="draw" || by!==guesser) return;
+      const s = String(a.guess).replace(/\s+/g," ").trim().slice(0,24); if(!s) return;
+      if(g.log.filter(x=>x.r===0).length >= 3) return;
+      const ng = clone(g); const item = { i: ++ng.li, s, r:0 }; ng.log.push(item); if(ng.log.length>10) ng.log.shift();
+      if(g.drawer==="host"){ const w = drawerWord(R, g.t); if(w){ item.r = judge(s, w); if(item.r===3) finish(R, ng, true, w); } }
+      commit(R, ng); return;
+    }
+    if(a.vd != null){
+      if(g.phase!=="draw" || by!==g.drawer || by==="host") return;
+      const ng = clone(g); const it = ng.log.find(x=>x.i===a.vd); if(!it || it.r!==0) return;
+      it.r = [1,2,3].includes(a.r) ? a.r : 1;
+      if(it.r===3) finish(R, ng, true, String(a.w||it.s).slice(0,24));
+      commit(R, ng); return;
+    }
+    if(a.reveal != null){
+      if(g.phase!=="result" || by!==g.drawer || g.word) return;
+      const ng = clone(g); ng.word = String(a.reveal).slice(0,24); R.setState(ng); return;
+    }
+    if(a.giveup){
+      if(g.phase!=="draw" || by!==guesser) return;
+      const ng = clone(g); finish(R, ng, false, g.drawer==="host" ? drawerWord(R, g.t) : null); R.setState(ng); return;
+    }
+  },
+  onMessage(R, from, d){
+    if(!d || typeof d!=="object") return;
+    const g = R.state; if(!g) return;
+    if(d.k==="need"){ if(g.drawer===R.role && d.t===cur.t) resendAll(R); return; }
+    if(g.drawer===R.role || d.t!==g.t) return;       // strokes are only for the guesser of this turn
+    syncTurn(R, g);
+    if(d.k==="cl"){ view.map.clear(); view.clearU = Math.max(view.clearU, d.u||0); }
+    else if(d.k==="un"){ const s=view.map.get(d.id); if(s) s.del=1; else view.map.set(d.id,{del:1,p:[],fin:1}); }
+    else if(d.k==="lv" || d.k==="st"){
+      if(!Number.isInteger(d.id) || d.id < view.clearU) return;
+      let s = view.map.get(d.id);
+      if(s && (s.fin || s.del)) return;
+      const pts = dec(d.p), c = (d.c|0)%COLORS.length, w = (d.w|0)%SIZES.length;
+      if(d.k==="st"){ view.map.set(d.id, { c, w, p:pts, fin:1 }); }
+      else { if(!s){ s = { c, w, p:[] }; view.map.set(d.id, s); } const o=(d.o|0)*2; if(o < s.p.length) s.p.length = o; s.p.push(...pts); }
+    }
+    redrawSoon();
+  },
+  render(R, el){
+    Rg = R; const g = R.state; if(!g) return;
+    ensureHostTimer(R);
+    if(!ui || !el.contains(ui.root)) build(R, el);
+    update(R, g);
+  }
+});
+
+/* ---------- drawing sync ---------- */
+function syncTurn(R, g){
+  if(cur.t !== g.t){
+    cur = { t:g.t, strokes: R.store.get("strokes"+g.t, []), nextId:1, active:null };
+    cur.nextId = cur.strokes.reduce((m,s)=>Math.max(m,s.id+1), 1) + (R.store.get("idbump"+g.t, 0));
+    view = { t:g.t, map:new Map(), clearU:0, asked:false };
+    redrawSoon();
+  }
+}
+function saveStrokes(R){ R.store.set("strokes"+cur.t, cur.strokes); R.store.set("idbump"+cur.t, cur.nextId); }
+function resendAll(R){
+  R.send({ k:"cl", t:cur.t, u: cur.strokes.length ? cur.strokes[0].id : cur.nextId });
+  cur.strokes.forEach(s => R.send({ k:"st", t:cur.t, id:s.id, c:s.c, w:s.w, p:enc(s.p) }));
+}
+function canDraw(){ const R=Rg, g=R && R.state; return g && g.phase==="draw" && g.drawer===R.role && !R.ended; }
+function startStroke(x, y){
+  const s = { id: cur.nextId++, c: tool.c, w: tool.w, p:[x,y], sent:0, raw:[x,y] };
+  cur.active = s; cur.strokes.push(s); drawSeg(s, x, y, x, y);
+}
+function addPoint(x, y){
+  const s = cur.active; if(!s) return;
+  const lx = s.raw[s.raw.length-2], ly = s.raw[s.raw.length-1];
+  if(Math.abs(x-lx) + Math.abs(y-ly) < 4) return;
+  s.raw.push(x, y); drawSeg(s, lx, ly, x, y);
+  if(s.raw.length >= 400){ endStroke(); startStroke(x, y); }
+}
+function flushLive(){
+  const s = cur.active, R = Rg; if(!s || !R) return;
+  const n = s.raw.length/2; if(n <= s.sent) return;
+  R.lossy({ k:"lv", t:cur.t, id:s.id, c:s.c, w:s.w, o:s.sent, p:enc(s.raw.slice(s.sent*2)) }); s.sent = n;
+}
+function endStroke(){
+  const s = cur.active, R = Rg; if(!s) return;
+  flushLive(); cur.active = null;
+  s.p = simplify(s.raw, 2.5); delete s.raw; delete s.sent;
+  R.send({ k:"st", t:cur.t, id:s.id, c:s.c, w:s.w, p:enc(s.p) });
+  saveStrokes(R);
+}
+setInterval(flushLive, 100);
+
+/* ---------- canvas ---------- */
+function lw(s, k){ return SIZES[s.w] * (s.c===ERASER ? 2.2 : 1) * k; }
+function drawSeg(s, x1, y1, x2, y2){
+  if(!ui) return; const cv = ui.cv, ctx = cv.getContext("2d"), k = cv.width/1000;
+  ctx.strokeStyle = COLORS[s.c]; ctx.lineWidth = lw(s,k); ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(x1*k, y1*k); ctx.lineTo(x2*k + (x1===x2&&y1===y2 ? .01 : 0), y2*k); ctx.stroke();
+}
+function drawStroke(ctx, s, k){
+  const p = s.p || s.raw; if(!p || p.length<2) return;
+  ctx.strokeStyle = COLORS[s.c]; ctx.lineWidth = lw(s,k); ctx.lineCap = ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(p[0]*k, p[1]*k);
+  if(p.length===2) ctx.lineTo(p[0]*k+.01, p[1]*k);
+  for(let i=2;i<p.length;i+=2) ctx.lineTo(p[i]*k, p[i+1]*k);
+  ctx.stroke();
+}
+function redrawSoon(){ if(dirty) return; dirty = true; requestAnimationFrame(redraw); }
+function redraw(){
+  dirty = false; if(!ui || !Rg) return;
+  const cv = ui.cv, r = cv.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio||1);
+  const W = Math.max(10, Math.round(r.width*dpr)); if(cv.width!==W){ cv.width = W; cv.height = W; }
+  const ctx = cv.getContext("2d"), k = cv.width/1000; ctx.clearRect(0,0,cv.width,cv.height);
+  const g = Rg.state; if(!g) return;
+  if(g.drawer===Rg.role){ cur.strokes.forEach(s => drawStroke(ctx, s, k)); }
+  else { [...view.map.entries()].sort((a,b)=>a[0]-b[0]).forEach(([id,s]) => { if(!s.del && id>=view.clearU) drawStroke(ctx, s, k); }); }
+}
+window.addEventListener("resize", redrawSoon);
+
+/* ---------- UI ---------- */
+function mk(tag, cls, txt){ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+function build(R, el){
+  el.innerHTML = "";
+  const root = mk("div");
+  const turn = mk("div","turn them");
+  const info = mk("div","cb-info"); const sA = mk("span","who "+R.role), mid = mk("span","mid"), sB = mk("span","who "+R.other); info.append(sA, mid, sB);
+  const timer = mk("div","timer"); const bar = mk("i"); timer.appendChild(bar);
+  const wordline = mk("div","wordline");
+  const board = mk("div","board"); const cv = mk("canvas"); const ov = mk("div","ov hidden"); board.append(cv, ov);
+  // drawer tools
+  const tools = mk("div","tools");
+  const sws = mk("div","swatches"); const swEls = [];
+  COLORS.forEach((c,i) => { const s = mk("div","sw"+(i===ERASER?" er":"")); s.style.background = c; if(i===ERASER){ s.textContent = "🧽"; s.title = "Silgi"; }
+    s.onclick = () => { tool.c = i; refreshTools(); }; sws.appendChild(s); swEls.push(s); });
+  const trow = mk("div","trow"); const sizes = mk("div","sizes"); const szEls = [];
+  SIZES.forEach((w,i) => { const b = mk("div","sz"); const d = mk("i"); d.style.width = d.style.height = (6 + i*7)+"px"; b.appendChild(d); b.onclick = () => { tool.w = i; refreshTools(); }; sizes.appendChild(b); szEls.push(b); });
+  const undo = mk("button","tb","↶ Geri"), clr = mk("button","tb","🗑️ Temizle");
+  undo.onclick = () => { if(!canDraw() || !cur.strokes.length) return; const s = cur.strokes.pop(); Rg.send({ k:"un", t:cur.t, id:s.id }); saveStrokes(Rg); redrawSoon(); };
+  clr.onclick = () => { if(!canDraw() || !cur.strokes.length) return; cur.strokes = []; cur.active = null; Rg.send({ k:"cl", t:cur.t, u:cur.nextId }); saveStrokes(Rg); redrawSoon(); };
+  trow.append(sizes, undo, clr); tools.append(sws, trow);
+  // guesser box
+  const gwrap = mk("div");
+  const gbox = mk("form","gbox"); const inp = mk("input","txt"); inp.placeholder = "Tahminini yaz…"; inp.maxLength = 24; inp.autocomplete = "off"; inp.setAttribute("autocapitalize","off"); inp.spellcheck = false;
+  const gb = mk("button","btn","Gönder"); gb.type = "submit"; gbox.append(inp, gb);
+  gbox.onsubmit = e => { e.preventDefault(); const v = inp.value.trim(); if(!v) return; const g = Rg.state; if(!g || g.phase!=="draw") return;
+    if(g.log.filter(x=>x.r===0).length >= 3){ Rg.toast("Bir saniye, kontrol ediliyor…"); return; }
+    Rg.act({ guess: v }); inp.value = ""; inp.focus(); };
+  const give = mk("button","giveup","Bilemedim, pas geç"); give.onclick = () => { if(confirm("Bu çizimi pas geçmek istiyor musun?")) Rg.act({ giveup:1 }); };
+  gwrap.append(gbox, give);
+  const log = mk("div","log");
+  root.append(turn, info, timer, wordline, board, tools, gwrap, log);
+  el.appendChild(root);
+  ui = { root, turn, sA, mid, sB, timer, bar, wordline, board, cv, ov, tools, swEls, szEls, gwrap, inp, log, ovKey:"", wlKey:"", logKey:"" };
+  // pointer drawing
+  const pt = e => { const r = cv.getBoundingClientRect(); return [ Math.max(0,Math.min(999,Math.round((e.clientX-r.left)/r.width*999))), Math.max(0,Math.min(999,Math.round((e.clientY-r.top)/r.height*999))) ]; };
+  cv.addEventListener("pointerdown", e => { if(!canDraw()) return; e.preventDefault(); try{ cv.setPointerCapture(e.pointerId); }catch(_){} const [x,y]=pt(e); startStroke(x,y); });
+  cv.addEventListener("pointermove", e => { if(!cur.active) return; e.preventDefault(); const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e]; (evs.length?evs:[e]).forEach(ev => { const [x,y]=pt(ev); addPoint(x,y); }); });
+  const up = () => { if(cur.active) endStroke(); };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up); cv.addEventListener("lostpointercapture", up);
+  refreshTools(); redrawSoon();
+  clearInterval(tickTimer); tickTimer = setInterval(() => { if(Rg && Rg.state) tick(Rg, Rg.state); }, 250);
+}
+function refreshTools(){ if(!ui) return; ui.swEls.forEach((s,i)=>s.classList.toggle("on", i===tool.c)); ui.szEls.forEach((s,i)=>s.classList.toggle("on", i===tool.w)); }
+
+function remaining(R, g){
+  if(g.phase!=="draw") return null;
+  let start;
+  if(R.isHost) start = g.t0;
+  else { const est = Date.now() - (g.el||0); const k = R.round+"_"+g.t; seenStart[k] = Math.min(seenStart[k] || est, est); start = seenStart[k]; }
+  return Math.max(0, DUR - (Date.now() - start));
+}
+function tick(R, g){
+  const rem = remaining(R, g);
+  if(rem==null){ ui.bar.style.width = g.phase==="result" ? "0%" : "100%"; ui.timer.classList.remove("low"); const s = ui.wordline.querySelector(".sec"); if(s) s.textContent = ""; return; }
+  ui.bar.style.width = (rem/DUR*100).toFixed(1)+"%"; ui.timer.classList.toggle("low", rem < 15000);
+  const s = ui.wordline.querySelector(".sec"); if(s){ s.textContent = Math.ceil(rem/1000)+" sn"; s.classList.toggle("low", rem < 15000); }
+}
+
+function update(R, g){
+  syncTurn(R, g);
+  const me = R.role, amDrawer = g.drawer===me, opp = R.oppName;
+  // drawer duties: verdicts on pending guesses, reveal the word when time ran out
+  if(amDrawer && !R.isHost){
+    const w = drawerWord(R, g.t);
+    if(g.phase==="draw" && w) g.log.forEach(it => { if(it.r===0 && (!verdictSent[it.i] || Date.now()-verdictSent[it.i] > 2500)){ verdictSent[it.i] = Date.now(); const r = judge(it.s, w); R.act({ vd: it.i, r, w: r===3 ? w : undefined }); } });
+    if(g.phase==="result" && !g.word && w && Date.now()-revealSent > 2000){ revealSent = Date.now(); R.act({ reveal: w }); }
+  }
+  // guesser: after a reload ask the drawer for the drawing so far
+  if(!amDrawer && g.phase==="draw" && !view.asked){ view.asked = true; if((g.el||0) > 2500 && view.map.size===0) R.send({ k:"need", t:g.t }); }
+
+  // banner
+  let tt, mine = false;
+  if(g.phase==="choose"){ if(amDrawer){ tt = "Çizme sırası sende! Bir kelime seç"; mine = true; } else tt = R.oppName+" kelime seçiyor…"; }
+  else if(g.phase==="draw"){ if(amDrawer){ tt = "Çiz! "+R.oppName+" tahmin ediyor"; mine = true; } else { tt = R.gen(opp)+" çizimini bil!"; mine = true; } }
+  else tt = g.got ? "Bildi! 🎉" : "Bilinemedi";
+  ui.turn.className = "turn " + (mine ? "me" : "them"); ui.turn.textContent = tt;
+  // info row
+  ui.sA.textContent = R.myName+" "+g.sc[me]; ui.sB.textContent = g.sc[R.other]+" "+opp;
+  ui.mid.textContent = "Tur "+Math.min(g.t+1, g.turns)+"/"+g.turns;
+  // word line
+  let wl;
+  if(g.phase==="draw"){
+    if(amDrawer) wl = "d|"+(drawerWord(R,g.t)||"?")+"|"+g.d;
+    else wl = "g|"+g.pat.join(",")+"|"+g.d;
+  } else wl = "-";
+  if(ui.wlKey !== wl){
+    ui.wlKey = wl; ui.wordline.innerHTML = "";
+    if(g.phase==="draw"){
+      if(amDrawer){ ui.wordline.append(mk("span","grad",drawerWord(R,g.t)||"?")); }
+      else { ui.wordline.append(mk("span","blanks", g.pat.map(n=>"_".repeat(n)).join("  ")), mk("span","dl", g.pat.reduce((a,b)=>a+b,0)+" harf")); }
+      ui.wordline.append(mk("span","dl lv"+g.d, LVN[g.d]), mk("span","sec",""));
+    } else ui.wordline.append(mk("span","sec",""));
+  }
+  // overlay
+  let ok = "";
+  if(g.phase==="choose") ok = "c|"+amDrawer+"|"+g.t;
+  else if(g.phase==="result" || g.phase==="over") ok = "r|"+g.t+"|"+g.word+"|"+g.got;
+  if(ui.ovKey !== ok){
+    ui.ovKey = ok; const ov = ui.ov; ov.innerHTML = "";
+    ov.classList.toggle("hidden", !ok);
+    if(g.phase==="choose"){
+      if(amDrawer){
+        let opts = R.store.get("opts"+g.t, null);
+        if(!opts){ opts = pickWords(R.store.get("used", [])); R.store.set("opts"+g.t, opts); }
+        ov.append(mk("div","big","✏️"), mk("h2",null,"Ne çizeceksin?"), mk("p","sub","Zor kelime daha çok puan getirir."));
+        opts.forEach((w, d) => { const b = mk("div","choice"); b.append(mk("span",null,w), mk("small","lv"+d, LVN[d]+" ×"+MULT[d])); b.onclick = () => {
+          if(R.state.phase!=="choose") return;
+          R.store.set("w"+g.t, w); R.store.set("used", R.store.get("used", []).concat([w]).slice(-200));
+          R.act({ choose: d, t: g.t, pat: w.split(" ").map(x=>[...x].length) }); R.buzz(20); }; ov.appendChild(b); });
+      } else ov.append(mk("div","big","🤔"), mk("h2",null,R.oppName+" kelime seçiyor…"), mk("p","sub","Hazır ol, çizim birazdan başlıyor."));
+    } else if(ok){
+      ov.append(mk("div","big", g.got ? "🎉" : "⏰"), mk("p","sub", g.got ? (amDrawer ? R.oppName+" bildi!" : "Bildin!") : "Bilinemedi. Kelime:"));
+      ov.append(mk("div","word", g.word || "…"));
+      if(g.got && g.pts){ const p = mk("div","pts"); const a = mk("span","who "+oth(g.drawer), R.nameOf(oth(g.drawer))+" +"+g.pts.g), b = mk("span","who "+g.drawer, R.nameOf(g.drawer)+" +"+g.pts.d); p.append(a,b); ov.appendChild(p); }
+      if(g.phase==="result") ov.append(mk("p","sub", g.t+1>=g.turns ? "Son tur bitti!" : "Sıradaki çizer: "+R.nameOf(oth(g.drawer))));
+    }
+  }
+  if(g.phase==="choose" && g.got===0) {}
+  // tool / guess areas
+  ui.tools.classList.toggle("hidden", !(amDrawer && g.phase==="draw"));
+  ui.gwrap.classList.toggle("hidden", !(!amDrawer && g.phase==="draw"));
+  ui.board.style.cursor = canDraw() ? "crosshair" : "default";
+  // guess log
+  const lk = g.t+"|"+g.log.map(x=>x.i+":"+x.r).join(",");
+  if(ui.logKey !== lk){
+    const prevLen = ui.logKey.split("|")[0]===String(g.t) ? ui.log.childElementCount : 0;
+    ui.logKey = lk; ui.log.innerHTML = "";
+    g.log.slice().reverse().forEach(it => { const s = mk("span","r"+it.r, (it.r===3?"✅ ":it.r===2?"🔥 ":it.r===0?"⏳ ":"")+it.s); ui.log.appendChild(s); });
+    const last = g.log[g.log.length-1];
+    if(last && last.r===2 && !amDrawer && g.phase==="draw") R.toast("Çok yakın! 🔥");
+  }
+  tick(R, g);
+  if(g.phase!=="draw" && cur.active){ cur.active = null; }
+}
+})();
+</script>
+</body>
+</html>

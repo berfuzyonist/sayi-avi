@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Taş Kağıt Makas</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.tk-score{display:flex;align-items:stretch;justify-content:space-between;gap:10px;margin-bottom:12px}
+.tk-side{flex:1;background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:16px;padding:10px 12px;text-align:center;min-width:0}
+.tk-side .nm{font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-side .pts{font-size:34px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums}
+.tk-side.host .nm,.tk-side.host .pts{color:var(--p1)} .tk-side.guest .nm,.tk-side.guest .pts{color:var(--p2)}
+.pips{display:flex;justify-content:center;gap:5px;margin-top:4px}
+.pips i{width:10px;height:10px;border-radius:50%;background:#0004;border:1px solid var(--line)}
+.tk-side.host .pips i.on{background:var(--p1);border-color:var(--p1);box-shadow:0 0 8px var(--p1)}
+.tk-side.guest .pips i.on{background:var(--p2);border-color:var(--p2);box-shadow:0 0 8px var(--p2)}
+.tk-mid{display:flex;flex-direction:column;justify-content:center;align-items:center;color:var(--mute);font-size:12px;min-width:54px}
+.tk-mid b{font-size:15px;color:var(--text)}
+.arena{position:relative;background:radial-gradient(circle at 50% 40%,#3b2a66 0%,var(--card) 65%);border:1px solid var(--line);border-radius:22px;
+  height:210px;display:flex;align-items:center;justify-content:space-around;overflow:hidden;margin-bottom:12px;box-shadow:inset 0 0 40px #0006}
+.slot{display:flex;flex-direction:column;align-items:center;gap:6px;width:46%}
+.hand{font-size:92px;line-height:1;height:110px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 8px 14px #0008);user-select:none}
+.slot.opp .hand{transform:scaleX(-1)}
+.slot .lab{font-size:13px;font-weight:700;color:var(--mute);text-align:center;min-height:18px}
+.slot.me .lab{color:var(--text)}
+.hand.shake{animation:shake .5s ease-in-out infinite}
+.slot.opp .hand.shake{animation:shakeR .5s ease-in-out infinite}
+@keyframes shake{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-34px) rotate(-14deg)}}
+@keyframes shakeR{0%,100%{transform:scaleX(-1) translateY(0) rotate(0)}50%{transform:scaleX(-1) translateY(-34px) rotate(-14deg)}}
+.hand.reveal{animation:rev .4s cubic-bezier(.3,1.6,.5,1)}
+.slot.opp .hand.reveal{animation:revR .4s cubic-bezier(.3,1.6,.5,1)}
+@keyframes rev{0%{transform:scale(.3)}100%{transform:scale(1)}}
+@keyframes revR{0%{transform:scaleX(-1) scale(.3)}100%{transform:scaleX(-1) scale(1)}}
+.hand.win{filter:drop-shadow(0 0 18px #ffd166) drop-shadow(0 8px 14px #0008)}
+.hand.lose{opacity:.45;filter:grayscale(.6)}
+.hand.q{font-size:64px;opacity:.85}
+.hand.q.locked{animation:bob 1.4s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-6px)}}
+.count{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:30px;font-weight:900;letter-spacing:.5px;pointer-events:none;
+  background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none;white-space:nowrap}
+.count.beat{animation:beat .5s ease}
+@keyframes beat{0%{transform:translate(-50%,-50%) scale(1.8);opacity:0}40%{opacity:1}100%{transform:translate(-50%,-50%) scale(1)}}
+.vsbadge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-weight:900;color:var(--mute);font-size:16px;opacity:.6}
+.verdict{text-align:center;min-height:50px;margin:-2px 0 10px}
+.verdict .v1{font-size:20px;font-weight:900}
+.verdict .v2{font-size:14px;color:var(--mute)}
+.verdict.win .v1{color:var(--ok)} .verdict.lose .v1{color:var(--acc)} .verdict.draw .v1{color:var(--warn)}
+.picks{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.picks.five{grid-template-columns:repeat(6,1fr)}
+.picks.five .pk{grid-column:span 2}
+.picks.five .pk:nth-child(4){grid-column:2/span 2}
+.pk{background:var(--card2);border:1px solid var(--line);border-radius:18px;padding:10px 4px 8px;text-align:center;cursor:pointer;user-select:none;
+  transition:transform .12s,opacity .2s,background .2s,border-color .2s}
+.pk:active{transform:scale(.93)}
+.pk .e{font-size:46px;line-height:1.15;display:block}
+.pk .n{font-size:13px;font-weight:700;color:var(--mute)}
+.picks.five .pk .e{font-size:40px}
+.pk.sel{background:linear-gradient(135deg,#ff6f9155,#ffb86b44);border-color:var(--acc);box-shadow:0 0 18px #ff6f9155}
+.pk.sel .n{color:var(--text)}
+.picks.locked .pk:not(.sel){opacity:.3}
+.picks.off .pk{pointer-events:none}
+.hist{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+.hist span{background:#0003;border:1px solid var(--line);border-radius:10px;padding:3px 7px;font-size:16px}
+.hist span.w{border-color:var(--ok)} .hist span.l{border-color:#ff6f9177}
+.legend2{margin-top:12px;font-size:13px;color:var(--mute)}
+.legend2 summary{cursor:pointer;text-align:center;font-weight:700}
+.legend2 ul{columns:2;column-gap:14px;padding-left:16px;margin:8px 0 0}
+.legend2 li{break-inside:avoid;margin-bottom:3px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const H = [ {e:"✊",n:"Taş"}, {e:"✋",n:"Kağıt"}, {e:"✌️",n:"Makas"}, {e:"🦎",n:"Kertenkele"}, {e:"🖖",n:"Spock"} ];
+const WIN = { "0>2":"Taş makası kırar", "0>3":"Taş kertenkeleyi ezer", "1>0":"Kağıt taşı sarar", "1>4":"Kağıt Spock'u çürütür",
+  "2>1":"Makas kağıdı keser", "2>3":"Makas kertenkelenin kafasını keser", "3>4":"Kertenkele Spock'u zehirler", "3>1":"Kertenkele kağıdı yer",
+  "4>2":"Spock makası parçalar", "4>0":"Spock taşı buharlaştırır" };
+const beats = (a,b) => !!WIN[a+">"+b];
+const REVEAL_MS = 4700;          // host advances to the next hand after this
+const ANIM_MS = 1900;            // countdown before hands are shown
+const clone = o => JSON.parse(JSON.stringify(o));
+const oth = r => r==="host" ? "guest" : "host";
+
+/* ---------- robot brain ---------- */
+function counterOf(p, mode, dist){
+  const opts=[]; for(let m=0;m<mode;m++) if(beats(m,p)) opts.push(m);
+  if(dist && opts.length>1){ // prefer the counter that also does well vs the 2nd likely move
+    let best=opts[0], bs=-1e9; for(const m of opts){ let s=0; for(let x=0;x<mode;x++) s += dist[x]*(beats(m,x)?1:beats(x,m)?-1:0); if(s>bs){ bs=s; best=m; } } return best;
+  }
+  return opts[Math.floor(Math.random()*opts.length)];
+}
+function argmax(d){ let m=-1, out=[]; d.forEach((v,i)=>{ if(v>m+1e-9){ m=v; out=[i]; } else if(Math.abs(v-m)<1e-9) out.push(i); }); return out[Math.floor(Math.random()*out.length)]; }
+// predictors over the human's history hh = [[human, robot], ...]
+const PRED = {
+  freq(hh, mode){ const d=Array(mode).fill(.01); hh.forEach((r,i)=>{ d[r[0]] += Math.pow(1.15, i-hh.length); }); return d; },
+  trans(hh, mode){ const d=Array(mode).fill(.01); if(hh.length<2) return d; const last=hh[hh.length-1][0];
+    for(let i=1;i<hh.length;i++) if(hh[i-1][0]===last) d[hh[i][0]] += Math.pow(1.1, i-hh.length); return d; },
+  react(hh, mode){ const d=Array(mode).fill(.01); if(hh.length<2) return d; const last=hh[hh.length-1][1];
+    for(let i=1;i<hh.length;i++) if(hh[i-1][1]===last) d[hh[i][0]] += Math.pow(1.1, i-hh.length); return d; },
+  outcome(hh, mode){ // win-stay / lose-shift style: what did the human do after the same result?
+    const d=Array(mode).fill(.01); if(hh.length<2) return d;
+    const res = r => beats(r[0],r[1]) ? 1 : beats(r[1],r[0]) ? -1 : 0;
+    const rel = (a,b) => (b-a+mode)%mode;            // human's move relative to their previous move
+    const lr = res(hh[hh.length-1]), lh = hh[hh.length-1][0];
+    for(let i=1;i<hh.length;i++) if(res(hh[i-1])===lr) d[(lh + rel(hh[i-1][0], hh[i][0]))%mode] += Math.pow(1.1, i-hh.length);
+    return d; }
+};
+function robotPick(hh, mode, lvl){
+  hh = (hh||[]).filter(r => r[0]<mode && r[1]<mode).slice(-40);
+  const rnd = () => Math.floor(Math.random()*mode);
+  if(lvl==="kolay" || hh.length<2) return rnd();
+  if(lvl==="orta"){ if(Math.random()<.35) return rnd(); const d=PRED.freq(hh.slice(-12),mode); return counterOf(argmax(d), mode); }
+  // zor: score every predictor on recent rounds, use the best one
+  let bestK=null, bestS=-1e9;
+  for(const k in PRED){ let s=0;
+    for(let i=Math.max(2, hh.length-12); i<hh.length; i++){ const p=argmax(PRED[k](hh.slice(0,i), mode)); const h=hh[i][0]; s += p===h ? 1 : (beats(h,p) ? -.5 : 0); }
+    if(s>bestS){ bestS=s; bestK=k; } }
+  if(bestS<=0 && Math.random()<.5) return rnd();
+  if(Math.random()<.12) return rnd();
+  const d = PRED[bestK](hh, mode), tot=d.reduce((a,b)=>a+b,0);
+  return counterOf(argmax(d), mode, d.map(x=>x/tot));
+}
+
+/* ---------- local UI state ---------- */
+let ui = null;           // DOM refs (built once)
+let anim = { n:-1, start:0 };
+let hostTimer = null;
+
+function ensureHostTimer(R){
+  if(!R.isHost || hostTimer) return;
+  hostTimer = setInterval(() => {
+    const g = R.state; if(!g || !g.rv || R.ended) return;
+    if(Date.now() - g.at < REVEAL_MS) return;
+    if(g.done){ const w = g.done; const ng = clone(g); ng.mw[w]++; ng.done = w; ng.fin = 1; ng.at = 9e15; R.setState(ng);
+      R.end({ winner: w, text: R.nameOf("host")+" "+ng.sc.host+" – "+ng.sc.guest+" "+R.nameOf("guest")+" · Maçlar: "+ng.mw.host+"–"+ng.mw.guest }); return; }
+    const ng = clone(g); ng.n++; ng.lock = {host:0, guest:0}; ng.rv = null; R.setState(ng);
+  }, 250);
+}
+
+Room.mount({
+  id: "tkm",
+  title: "Taş Kağıt Makas",
+  icon: "✊",
+  tagline: "Aynı anda seç, 3-2-1, eller açılsın!",
+  rules: [
+    "İkiniz de gizlice bir el seçersiniz; ikiniz de seçince eller aynı anda açılır.",
+    "Taş makası kırar, makas kağıdı keser, kağıt taşı sarar. Aynı el çıkarsa berabere, el tekrarlanır.",
+    "Kertenkele-Spock modunda: Spock makası parçalar ve taşı buharlaştırır, kertenkele Spock'u zehirler ve kağıdı yer; taş kertenkeleyi ezer, makas kertenkelenin kafasını keser, kağıt Spock'u çürütür.",
+    "Seçilen sayıda elin çoğunluğunu ilk alan maçı kazanır (ör. 5 elde 3)."
+  ],
+  setup: [
+    { key:"best", label:"Maç (kaç el üzerinden)", choices:[[3,"3 el"],[5,"5 el"],[7,"7 el"]], def:5 },
+    { key:"mode", label:"Mod", choices:[[3,"Klasik"],[5,"Kertenkele-Spock"]], def:3 }
+  ],
+  init(R){
+    const prev = R.state;
+    const best = R.settings.best || 5, mode = R.settings.mode || 3;
+    return { best, need: Math.floor(best/2)+1, mode, n:1, sc:{host:0,guest:0}, lock:{host:0,guest:0}, rv:null, at:0, done:null, fin:0,
+      hist:[], mw: prev && prev.mw || {host:0,guest:0}, hh: prev && prev.hh || [] };
+  },
+  turnOf(g){ return null; },
+  onRound(R){ anim = { n:-1, start:0 }; },
+  bot(R){
+    const g = R.state; if(!g || g.rv || g.done || g.lock.guest) return null;
+    return { pick: robotPick(g.hh, g.mode, R.botLevel), n: g.n };   // uses only revealed hands
+  },
+  onAction(R, by, a){
+    const g = R.state; if(!g || g.rv || g.done || !a) return;
+    const x = a.pick; if(!Number.isInteger(x) || x<0 || x>=g.mode || g.lock[by]) return;
+    if(a.n != null && a.n !== g.n) return;
+    // hidden picks live only in the host's local store, never in the shared state until both are locked
+    R.store.set("hide_"+by+"_"+g.n, x);
+    const ng = clone(g); ng.lock[by] = 1;
+    if(ng.lock.host && ng.lock.guest){
+      const h = R.store.get("hide_host_"+g.n, null), gu = R.store.get("hide_guest_"+g.n, null);
+      if(h==null || gu==null){ ng.lock = {host: h!=null?1:0, guest: gu!=null?1:0}; R.setState(ng); return; }
+      const w = beats(h,gu) ? "host" : beats(gu,h) ? "guest" : null;
+      if(w) ng.sc[w]++;
+      ng.rv = { h, g: gu, w, n: g.n };
+      ng.hist.push([h, gu]); if(ng.hist.length>15) ng.hist.shift();
+      ng.hh.push([h, gu]); if(ng.hh.length>40) ng.hh.shift();
+      ng.at = Date.now();
+      if(w && ng.sc[w] >= ng.need) ng.done = w;
+    }
+    R.setState(ng);
+  },
+  render(R, el){
+    const g = R.state; if(!g) return;
+    ensureHostTimer(R);
+    if(!ui || !el.contains(ui.root)) build(R, el);
+    update(R, g);
+  }
+});
+
+function mk(tag, cls, txt){ const e=document.createElement(tag); if(cls) e.className=cls; if(txt!=null) e.textContent=txt; return e; }
+
+function build(R, el){
+  el.innerHTML = "";
+  const root = mk("div");
+  const turn = mk("div","turn me");
+  const score = mk("div","tk-score");
+  const sides = {};
+  const mid = mk("div","tk-mid");
+  for(const r of ["host","guest"]){
+    const s = mk("div","tk-side "+r); const nm=mk("div","nm"), pts=mk("div","pts","0"), pips=mk("div","pips"); s.append(nm,pts,pips); sides[r]={s,nm,pts,pips};
+  }
+  // my side first (left)
+  score.append(sides[R.role].s, mid, sides[oth(R.role)].s);
+  const arena = mk("div","arena");
+  const sMe = mk("div","slot me"), sOp = mk("div","slot opp");
+  const hMe = mk("div","hand"), hOp = mk("div","hand"); const lMe = mk("div","lab"), lOp = mk("div","lab");
+  sMe.append(hMe,lMe); sOp.append(hOp,lOp);
+  const cnt = mk("div","count"); const vsb = mk("div","vsbadge","VS");
+  arena.append(sMe, vsb, sOp, cnt);
+  const verdict = mk("div","verdict"); const v1=mk("div","v1"), v2=mk("div","v2"); verdict.append(v1,v2);
+  const picks = mk("div","picks");
+  const hist = mk("div","hist");
+  const legend = mk("details","legend2"); legend.appendChild(mk("summary",null,"Kim kimi yener?"));
+  const ul = mk("ul"); Object.values(WIN).forEach(t=>ul.appendChild(mk("li",null,t))); legend.appendChild(ul);
+  root.append(turn, score, arena, verdict, picks, hist, legend);
+  el.appendChild(root);
+  ui = { root, turn, sides, mid, hMe, hOp, lMe, lOp, cnt, vsb, verdict, v1, v2, picks, hist, legend, mode:0, btns:[] };
+}
+
+function buildPicks(R, g){
+  ui.picks.innerHTML = ""; ui.btns = [];
+  ui.picks.className = "picks" + (g.mode===5 ? " five" : "");
+  for(let i=0;i<g.mode;i++){
+    const b = mk("div","pk"); b.append(mk("span","e",H[i].e), mk("span","n",H[i].n));
+    b.onclick = () => {
+      const s = R.state; if(!s || s.rv || s.done || s.lock[R.role]) return;
+      R.store.set("my_"+s.n, i); R.buzz(25); R.act({ pick:i, n:s.n }); update(R, s);
+    };
+    ui.picks.appendChild(b); ui.btns.push(b);
+  }
+  ui.mode = g.mode;
+  ui.legend.classList.toggle("hidden", g.mode!==5);
+}
+
+let tickT = null;
+function update(R, g){
+  if(ui.mode !== g.mode) buildPicks(R, g);
+  const me = R.role, op = oth(me);
+  const myPick = R.store.get("my_"+g.n, null);
+  // animation bookkeeping
+  let phase = "pick";
+  if(g.rv){
+    if(anim.n !== g.rv.n) anim = { n:g.rv.n, start: g.fin ? 0 : R.isHost ? Math.min(Date.now(), g.at) : Date.now() };
+    const t = Date.now() - anim.start;
+    phase = t < ANIM_MS ? "count" : "shown";
+    clearTimeout(tickT); if(phase==="count") tickT = setTimeout(()=>update(R, R.state), 120);
+  }
+  // scores (hide the point of the current hand until it is shown)
+  const sc = clone(g.sc); if(g.rv && phase==="count" && g.rv.w) sc[g.rv.w]--;
+  for(const r of ["host","guest"]){
+    const s = ui.sides[r]; s.nm.textContent = r===me ? R.myName+" (sen)" : R.oppName; s.pts.textContent = sc[r];
+    if(s.pips.childElementCount !== g.need){ s.pips.innerHTML=""; for(let i=0;i<g.need;i++) s.pips.appendChild(mk("i")); }
+    [...s.pips.children].forEach((p,i)=>p.classList.toggle("on", i<sc[r]));
+  }
+  ui.mid.innerHTML = ""; ui.mid.append(mk("span",null,g.best+" el")); ui.mid.append(mk("b",null,(g.fin? g.n : g.n)+". el"));
+  if(g.mw.host+g.mw.guest>0){ const m=mk("span",null,"Maç "+g.mw[me]+"–"+g.mw[op]); ui.mid.append(m); }
+
+  // arena
+  const hMe = ui.hMe, hOp = ui.hOp;
+  const setHand = (h, txt, cls) => { if(h.textContent!==txt) h.textContent = txt; const base = "hand " + (cls||""); if(h.className!==base.trim()) h.className = base.trim(); };
+  ui.cnt.classList.add("hidden"); ui.vsb.classList.remove("hidden");
+  if(phase==="pick"){
+    setHand(hMe, myPick!=null ? H[myPick].e : "✊", myPick!=null ? "" : "q");
+    ui.lMe.textContent = myPick!=null ? "Seçimin: "+H[myPick].n : "Sen";
+    setHand(hOp, g.lock[op] ? "🔒" : "❔", "q" + (g.lock[op] ? " locked" : ""));
+    ui.lOp.textContent = g.lock[op] ? R.oppName+" seçti" : R.oppName+" düşünüyor…";
+    ui.verdict.className = "verdict"; ui.v1.textContent = ""; ui.v2.textContent = "";
+  } else {
+    const mineV = me==="host" ? g.rv.h : g.rv.g, theirV = me==="host" ? g.rv.g : g.rv.h;
+    if(phase==="count"){
+      const t = Date.now()-anim.start, step = Math.min(2, Math.floor(t/(ANIM_MS/3)));
+      setHand(hMe, "✊", "shake"); setHand(hOp, "✊", "shake");
+      const word = ["Taş…","Kağıt…","Makas!"][step];
+      ui.vsb.classList.add("hidden"); ui.cnt.classList.remove("hidden");
+      if(ui.cnt.textContent !== word){ ui.cnt.textContent = word; ui.cnt.classList.remove("beat"); void ui.cnt.offsetWidth; ui.cnt.classList.add("beat"); if(step===2) R.buzz(30); }
+      ui.lMe.textContent = R.myName; ui.lOp.textContent = R.oppName;
+      ui.verdict.className = "verdict"; ui.v1.textContent=""; ui.v2.textContent="";
+    } else {
+      const w = g.rv.w;
+      const cm = w ? (w===me ? " win" : " lose") : "", co = w ? (w===op ? " win" : " lose") : "";
+      const wasShown = hMe.dataset.n === String(g.rv.n);
+      setHand(hMe, H[mineV].e, (wasShown?"":"reveal")+cm); setHand(hOp, H[theirV].e, (wasShown?"":"reveal")+co);
+      if(!wasShown){ hMe.dataset.n = String(g.rv.n); if(w===me) R.buzz([40,30,80]); setTimeout(()=>{ hMe.classList.remove("reveal"); hOp.classList.remove("reveal"); }, 450); }
+      ui.lMe.textContent = H[mineV].n; ui.lOp.textContent = H[theirV].n;
+      ui.verdict.className = "verdict pop " + (w ? (w===me ? "win" : "lose") : "draw");
+      ui.v1.textContent = !w ? "Berabere! Tekrar" : w===me ? (g.done ? "Maçı kazandın! 🏆" : "Bu el senin! 🎉") : (g.done ? R.oppName+" maçı aldı" : R.oppName+" aldı");
+      ui.v2.textContent = w ? (w===me ? WIN[mineV+">"+theirV] : WIN[theirV+">"+mineV]) : "İkiniz de "+H[mineV].n.toLocaleLowerCase("tr")+" seçtiniz";
+    }
+  }
+  // turn banner
+  const t = ui.turn;
+  let tt, mine=false;
+  if(g.done && phase==="shown") tt = "Maç bitti";
+  else if(g.rv) tt = phase==="count" ? "Eller açılıyor…" : "Sonraki el geliyor…";
+  else if(myPick==null || !g.lock[me]){ tt = g.lock[op] ? R.oppName+" seçti, sıra sende!" : "Elini seç!"; mine=true; }
+  else tt = R.oppName+" bekleniyor…";
+  t.className = "turn " + (mine ? "me" : "them"); t.textContent = tt;
+  // pick buttons
+  const locked = !!g.lock[me] || !!g.rv;
+  ui.picks.classList.toggle("locked", locked && myPick!=null);
+  ui.picks.classList.toggle("off", locked || !!g.done);
+  ui.btns.forEach((b,i)=> b.classList.toggle("sel", myPick===i && (!!g.lock[me] || !!g.rv)));
+  // history
+  const hs = g.hist.slice(0, g.rv && phase==="count" ? g.hist.length-1 : g.hist.length);
+  const key = hs.map(x=>x.join("")).join(",");
+  if(ui.hist.dataset.k !== key){
+    ui.hist.dataset.k = key; ui.hist.innerHTML = "";
+    hs.forEach(([h,gu]) => { const m = me==="host"?h:gu, o = me==="host"?gu:h; const s = mk("span", beats(m,o)?"w":beats(o,m)?"l":"", H[m].e+" "+H[o].e); ui.hist.appendChild(s); });
+  }
+}
+})();
+</script>
+</body>
+</html>
