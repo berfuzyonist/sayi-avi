@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Yatzy</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.score{display:flex;justify-content:center;gap:14px;margin:-4px 0 10px;font-weight:700;font-size:14px}
+.tray{position:relative}
+.dicebox{background:radial-gradient(120% 140% at 50% 0%,#2f6b4f 0%,#1d4a37 55%,#143526 100%);border:1px solid #4fd1a555;border-radius:20px;padding:14px 8px 10px;
+  box-shadow:inset 0 4px 20px #0007,0 10px 30px #0005;margin-bottom:10px}
+.dice{display:flex;justify-content:space-between;gap:6px;max-width:360px;margin:0 auto}
+.dw{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;user-select:none}
+.die{width:100%;max-width:60px;aspect-ratio:1;border-radius:14px;background:linear-gradient(145deg,#fffdf8,#e9e2d6);box-shadow:0 5px 0 #b9ad9c,0 8px 14px #0006;
+  display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:16%;transition:transform .18s, box-shadow .18s}
+.die i{width:78%;height:78%;margin:auto;border-radius:50%;background:radial-gradient(circle at 35% 35%,#5a4a6e,#1b1426);visibility:hidden}
+.die.f1 i:nth-child(5),.die.f2 i:nth-child(3),.die.f2 i:nth-child(7),.die.f3 i:nth-child(3),.die.f3 i:nth-child(5),.die.f3 i:nth-child(7),
+.die.f4 i:nth-child(1),.die.f4 i:nth-child(3),.die.f4 i:nth-child(7),.die.f4 i:nth-child(9),.die.f5 i:nth-child(1),.die.f5 i:nth-child(3),.die.f5 i:nth-child(5),.die.f5 i:nth-child(7),.die.f5 i:nth-child(9),
+.die.f6 i:nth-child(1),.die.f6 i:nth-child(3),.die.f6 i:nth-child(4),.die.f6 i:nth-child(6),.die.f6 i:nth-child(7),.die.f6 i:nth-child(9){visibility:visible}
+.die.f1 i:nth-child(5){background:radial-gradient(circle at 35% 35%,#ff8fab,#d6336c)}
+.die.blank{background:linear-gradient(145deg,#ffffff22,#ffffff0c);box-shadow:inset 0 0 0 2px #ffffff22}
+.die.blank i{visibility:hidden!important}
+.die.held{transform:translateY(-6px);box-shadow:0 0 0 3px var(--acc2),0 5px 0 #b9ad9c,0 12px 18px #0007}
+.die.roll{animation:tumble .62s cubic-bezier(.3,.7,.4,1)}
+@keyframes tumble{0%{transform:translateY(-34px) rotate(-200deg) scale(.7)}55%{transform:translateY(4px) rotate(18deg) scale(1.05)}75%{transform:translateY(-5px) rotate(-6deg)}100%{transform:none}}
+.hl{font-size:11px;font-weight:800;letter-spacing:.5px;color:#ffffff55;height:14px}
+.hl.on{color:var(--acc2)}
+.acts{display:flex;gap:10px;margin-bottom:12px}
+.acts .btn{margin:0;padding:14px 8px;font-size:16px}
+.acts .btn.roll{flex:1.25}
+.acts .btn.write{flex:1}
+.pips{display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle}
+.pips b{width:8px;height:8px;border-radius:50%;background:#fff;opacity:.9}
+.pips b.u{opacity:.25}
+.sheet{width:100%;border-collapse:separate;border-spacing:0;background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:16px;overflow:hidden;font-size:15px}
+.sheet th,.sheet td{padding:0 10px;height:33px;border-bottom:1px solid #ffffff0d}
+.sheet th{font-size:13px;font-weight:800;text-align:center;background:#0003;height:36px}
+.sheet th:first-child,.sheet td:first-child{text-align:left}
+.sheet td.cat{color:var(--text);white-space:nowrap}
+.sheet td.cat small{color:var(--mute);font-size:11px;margin-left:4px}
+.sheet td.v{text-align:center;width:28%;font-weight:800;font-variant-numeric:tabular-nums;transition:background .2s}
+.sheet td.v.pv{color:#ffffff66;font-weight:600;font-style:italic}
+.sheet td.v.pv.z{color:#ffffff30}
+.sheet td.v.tap{cursor:pointer}
+.sheet td.v.tap.pv{color:#ffd9a8;background:#ffb86b0f}
+.sheet td.v.tap.pv.z{color:#ffffff55}
+.sheet td.v.sel{background:linear-gradient(135deg,var(--acc),var(--acc2))!important;color:#1a0f1f!important;font-style:normal;font-weight:900}
+.sheet td.v.new{animation:flash 1.2s ease}
+@keyframes flash{0%{background:#4fd1a5aa}100%{background:transparent}}
+.sheet td.v.host{color:var(--p1)} .sheet td.v.guest{color:var(--p2)}
+.sheet td.v.host.pv,.sheet td.v.guest.pv{color:#ffffff66}
+.sheet tr.sum td{background:#0002;font-size:13px;color:var(--mute);height:29px}
+.sheet tr.sum td.v{color:var(--mute)}
+.sheet tr.sum td.v.ok{color:var(--ok)}
+.sheet tr.tot td{background:#ffffff0a;font-weight:900;font-size:16px;height:40px;border:0}
+.sheet tr.tot td.v{color:var(--text)!important}
+.sheet tr.cur td.cat{color:var(--acc2)}
+.info{font-size:13px;color:var(--mute);text-align:center;min-height:18px;margin:0 0 8px}
+.info b{color:var(--text)}
+.boom{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font-size:44px;font-weight:900;z-index:15;pointer-events:none;
+  background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent;animation:boom 1.6s ease-out forwards;white-space:nowrap}
+@keyframes boom{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}20%{transform:translate(-50%,-50%) scale(1.15);opacity:1}35%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{transform:translate(-50%,-90%);opacity:0}}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+"use strict";
+const CATS = ["Birler","İkiler","Üçler","Dörtler","Beşler","Altılar","Üçlü","Dörtlü","Full","Küçük kent","Büyük kent","Yatzy","Şans"];
+const HINT = ["","","","","","","toplam","toplam","25","30","40","50","toplam"];
+const other = r => r==="host" ? "guest" : "host";
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/* ---------- scoring ---------- */
+function counts(d){ const c=[0,0,0,0,0,0,0]; for(const x of d) c[x]++; return c; }
+function isYatzy(d){ return d.every(x=>x===d[0]); }
+function calc(cat, d, sheet){
+  const c=counts(d), sum=d.reduce((a,b)=>a+b,0), mx=Math.max(...c);
+  const joker = isYatzy(d) && sheet && sheet[11]!=null;     // extra Yatzy: Full and kents count as wild
+  if(cat<6) return c[cat+1]*(cat+1);
+  switch(cat){
+    case 6: return mx>=3 ? sum : 0;
+    case 7: return mx>=4 ? sum : 0;
+    case 8: return (joker || (c.includes(3) && c.includes(2))) ? 25 : 0;
+    case 9: { if(joker) return 30; const h=v=>c[v]>0; return ((h(1)&&h(2)&&h(3)&&h(4))||(h(2)&&h(3)&&h(4)&&h(5))||(h(3)&&h(4)&&h(5)&&h(6))) ? 30 : 0; }
+    case 10:{ if(joker) return 40; const s=c.slice(1).join(""); return (s==="111110"||s==="011111") ? 40 : 0; }
+    case 11: return mx===5 ? 50 : 0;
+    case 12: return sum;
+  }
+  return 0;
+}
+function upper(sheet){ let s=0; for(let i=0;i<6;i++) s+=sheet[i]||0; return s; }
+function total(sheet, yb){ let s=0; for(const v of sheet) s+=v||0; return s + (upper(sheet)>=63 ? 35 : 0) + (yb||0)*100; }
+function full(sheet){ return sheet.every(v=>v!=null); }
+
+/* ---------- robot ---------- */
+const PAR = [1.9,5.3,8.6,12.2,15.7,19.2,21.7,13.1,22.6,29.5,32.7,16.9,22];
+function util(cat, d, sheet){
+  const p=calc(cat, d, sheet); let u=p-PAR[cat];
+  if(cat<6){ const up=upper(sheet); if(up<63){ const t=3*(cat+1); u += p>=t ? 4+(p-t)*.4 : -(t-p)*.35; } }
+  if(cat===11 && p===0) u -= 6;
+  if(isYatzy(d) && sheet[11]===50) u += 100;
+  return u;
+}
+function bestUtil(d, sheet, open){ let b=-1e9; for(const c of open){ const u=util(c,d,sheet); if(u>b) b=u; } return b; }
+function holdEV(d, mask, sheet, open, memo){
+  memo = memo || {};
+  const keep=[], free=[]; for(let i=0;i<5;i++) (mask>>i&1 ? keep : free).push(i);
+  const k=free.length; if(!k) return bestUtil(d, sheet, open);
+  const n=Math.pow(6,k), dd=d.slice(); let s=0;
+  for(let x=0;x<n;x++){ let y=x; for(const i of free){ dd[i]=1+y%6; y=Math.floor(y/6); }
+    const key=dd.slice().sort().join(""); let v=memo[key]; if(v===undefined) v=memo[key]=bestUtil(dd, sheet, open); s+=v; }
+  return s/n;
+}
+function botBest(g, me, smart){
+  const sheet=g.sc[me], open=[]; sheet.forEach((v,i)=>{ if(v==null) open.push(i); });
+  let bc=open[0], bu=-1e9;
+  for(const c of open){ const u = smart ? util(c,g.d,sheet) : calc(c,g.d,sheet)+(c===12?-12:0)+(c<6?2:0); if(u>bu){ bu=u; bc=c; } }
+  return bc;
+}
+
+/* ---------- local UI ---------- */
+let RR=null;
+const ui = { round:-1, held:[0,0,0,0,0], rid:-1, sel:null, skel:null, lastScored:null, flick:null };
+function resetUi(R){ ui.round=R.round; ui.held=[0,0,0,0,0]; ui.rid=-1; ui.sel=null; ui.skel=null; ui.lastScored=null; }
+function E(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+
+function build(R, el){
+  el.innerHTML="";
+  const S={};
+  S.turn=E("div","turn"); el.appendChild(S.turn);
+  S.score=E("div","score"); el.appendChild(S.score);
+  const box=E("div","dicebox"); const row=E("div","dice"); S.dice=[]; S.hl=[];
+  for(let i=0;i<5;i++){
+    const w=E("div","dw"), d=E("div","die blank"); for(let k=0;k<9;k++) d.appendChild(E("i"));
+    const h=E("div","hl","TUT"); w.append(d,h); row.appendChild(w); S.dice.push(d); S.hl.push(h);
+    w.onclick=()=>{ const g=R.state; if(!g || R.ended || g.turn!==R.role || g.r<1 || g.r>=3) return;
+      ui.held[i]=ui.held[i]?0:1; R.buzz(12); paint(R); R.act({t:"hold", h:ui.held.slice()}); };
+  }
+  box.appendChild(row); el.appendChild(box);
+  S.info=E("p","info"); el.appendChild(S.info);
+  const acts=E("div","acts");
+  S.roll=E("button","btn roll"); S.write=E("button","btn sec write","Yaz");
+  S.roll.onclick=()=>{ const g=R.state; if(!g || R.ended || g.turn!==R.role || g.r>=3) return;
+    if(!R.connected){ R.toast("Bağlantı bekleniyor…"); return; }
+    S.roll.disabled=true; ui.sel=null; R.act({t:"roll", h: g.r ? ui.held.slice() : [0,0,0,0,0]}); };
+  S.write.onclick=()=>commitSel(R);
+  acts.append(S.roll, S.write); el.appendChild(acts);
+  const tb=E("table","sheet"); const th=E("tr"); S.hMe=E("th"); S.hOp=E("th"); th.append(E("th",null,"Kategori"), S.hMe, S.hOp);
+  const thead=E("thead"); thead.appendChild(th); tb.appendChild(thead);
+  const tbody=E("tbody"); S.rows=[];
+  const addRow=(c)=>{ const tr=E("tr"); const tc=E("td","cat",CATS[c]); if(HINT[c]) tc.appendChild(E("small",null,HINT[c]));
+    const a=E("td","v"), b=E("td","v"); a.onclick=()=>tapCat(R,c); tr.append(tc,a,b); tbody.appendChild(tr); S.rows[c]={tr,a,b}; };
+  for(let c=0;c<6;c++) addRow(c);
+  const sumRow=(label,cls)=>{ const tr=E("tr",cls), a=E("td","v"), b=E("td","v"); tr.append(E("td","cat",label),a,b); tbody.appendChild(tr); return {a,b}; };
+  S.up=sumRow("Üst toplam (63)","sum"); S.bon=sumRow("Bonus +35","sum");
+  for(let c=6;c<13;c++) addRow(c);
+  S.yb=sumRow("Ekstra Yatzy","sum");
+  S.tot=sumRow("Toplam","tot");
+  tb.appendChild(tbody); el.appendChild(tb);
+  ui.skel={S, round:R.round};
+  return S;
+}
+function tapCat(R, c){
+  const g=R.state; if(!g || R.ended || g.turn!==R.role || g.r<1 || g.sc[R.role][c]!=null) return;
+  if(ui.sel===c){ commitSel(R); return; }
+  ui.sel=c; R.buzz(10); paint(R);
+}
+function commitSel(R){
+  const g=R.state, c=ui.sel; if(!g || c==null || R.ended || g.turn!==R.role || g.r<1 || g.sc[R.role][c]!=null) return;
+  if(!R.connected){ R.toast("Bağlantı bekleniyor…"); return; }
+  ui.sel=null; R.act({t:"score", c});
+}
+function setFace(d, v){ d.className="die f"+v; }
+function animate(S, g, held){
+  clearInterval(ui.flick);
+  const rolling=[]; for(let i=0;i<5;i++) if(!held[i]) rolling.push(i);
+  rolling.forEach(i=>{ const d=S.dice[i]; d.classList.remove("roll"); void d.offsetWidth; d.className="die f"+(1+Math.floor(Math.random()*6))+" roll"; });
+  let n=0; ui.flick=setInterval(()=>{ n++;
+    rolling.forEach(i=>{ const d=S.dice[i]; d.className="die f"+(n>=6 ? g.d[i] : 1+Math.floor(Math.random()*6))+" roll"; });
+    if(n>=6){ clearInterval(ui.flick); ui.flick=null; setTimeout(()=>paint(RR),80); }
+  }, 85);
+}
+
+function paint(R){
+  if(!ui.skel) return; const S=ui.skel.S, g=R.state; if(!g) return;
+  const me=R.role, op=other(me), mine=!R.ended && g.turn===me, who=g.turn;
+  // dice
+  const rollingNow = !!ui.flick;
+  const heldShown = (mine && g.r>0 && g.r<3) ? ui.held : g.h;
+  for(let i=0;i<5;i++){
+    const d=S.dice[i];
+    if(!rollingNow){ if(g.r===0) d.className="die blank"; else setFace(d, g.d[i]); }
+    d.classList.toggle("held", g.r>0 && !!heldShown[i] && !R.ended);
+    S.hl[i].className="hl"+(g.r>0 && heldShown[i] && !R.ended ? " on" : "");
+    S.hl[i].textContent = g.r>0 && heldShown[i] && !R.ended ? "TUTULDU" : (mine && g.r>0 && g.r<3 ? "TUT" : "");
+  }
+  // turn banner
+  const done = R.ended;
+  S.turn.className="turn "+(mine ? "me" : "them");
+  const left=3-g.r;
+  S.turn.textContent = done ? "Oyun bitti" : mine ? (g.r===0 ? "Sıra sende, zarları at 🎲" : g.r<3 ? "Tutmak istediklerine dokun" : "Bir kategori seç ✍️") : "Sıra "+R.loc(R.nameOf(who));
+  S.score.replaceChildren(E("span","who host",R.nameOf("host")+" "+g.score.host), document.createTextNode("–"), E("span","who guest",g.score.guest+" "+R.nameOf("guest")));
+  // info
+  const myLeft=g.sc[me].filter(v=>v==null).length;
+  if(g.last && (!mine || g.r===0)) S.info.innerHTML="", S.info.append(E("b",null,R.nameOf(g.last.by)), document.createTextNode(" → "+CATS[g.last.c]+": "+g.last.p+" puan"+(g.last.y?" + Yatzy bonusu 100!":"")));
+  else if(mine && g.r>0) S.info.textContent = "Puanını görmek için bir kutuya dokun · "+myLeft+" kutu kaldı";
+  else S.info.textContent = "Her turda 3 atış hakkı var · "+myLeft+" kutu kaldı";
+  // buttons
+  S.roll.disabled = !mine || g.r>=3 || rollingNow;
+  S.roll.innerHTML="";
+  S.roll.append(document.createTextNode(g.r===0 ? "🎲 Zar at" : g.r<3 ? "🎲 Tekrar at" : "Hak bitti"));
+  const pp=E("span","pips"); for(let k=0;k<3;k++) pp.appendChild(E("b", k<left?"":"u")); S.roll.appendChild(pp);
+  const selOk = mine && g.r>0 && ui.sel!=null && g.sc[me][ui.sel]==null;
+  if(!selOk) ui.sel = mine && g.r>0 ? ui.sel : null;
+  S.write.disabled = !selOk;
+  S.write.className = "btn write"+(selOk ? "" : " sec");
+  S.write.textContent = selOk ? (CATS[ui.sel]+": "+calc(ui.sel,g.d,g.sc[me])+" yaz") : "Yaz";
+  // sheet
+  S.hMe.replaceChildren(E("span","who "+me, R.myName)); S.hOp.replaceChildren(E("span","who "+op, R.oppName));
+  const showPv = !rollingNow && g.r>0 && !done;
+  for(let c=0;c<13;c++){
+    const row=S.rows[c];
+    [[row.a, me],[row.b, op]].forEach(([td, r])=>{
+      const v=g.sc[r][c]; let cls="v";
+      if(v!=null){ td.textContent=v; cls+=" "+r; if(ui.lastScored && ui.lastScored.r===r && ui.lastScored.c===c) cls+=" new"; }
+      else if(showPv && who===r){ const p=calc(c,g.d,g.sc[r]); td.textContent=p; cls+=" pv"+(p?"":" z"); if(r===me && mine) cls+=" tap"; if(r===me && ui.sel===c) cls+=" sel"; }
+      else td.textContent="";
+      td.className=cls;
+    });
+    row.tr.className = ui.sel===c && mine ? "cur" : "";
+  }
+  const fill=(pair, fa, fb)=>{ pair.a.textContent=fa(me); pair.b.textContent=fa(op); if(fb){ pair.a.className="v"+(fb(me)?" ok":""); pair.b.className="v"+(fb(op)?" ok":""); } };
+  fill(S.up, r=>upper(g.sc[r]), r=>upper(g.sc[r])>=63);
+  fill(S.bon, r=>upper(g.sc[r])>=63 ? 35 : (g.sc[r].slice(0,6).every(v=>v!=null) ? 0 : "−"+Math.max(0,63-upper(g.sc[r]))), r=>upper(g.sc[r])>=63);
+  fill(S.yb, r=>g.yb[r] ? g.yb[r]*100 : "");
+  fill(S.tot, r=>total(g.sc[r], g.yb[r]));
+}
+
+Room.mount({
+  id: "yatzy",
+  title: "Yatzy",
+  icon: "🎲",
+  tagline: "5 zar, 3 atış, 13 kutu. Kartını en yüksek puanla dolduran kazanır.",
+  rules: [
+    "Sıran gelince 5 zarı atarsın; istediğin zarlara dokunup tutarak 2 kez daha atabilirsin.",
+    "Her turun sonunda boş bir kutu seçip puanını yazarsın; uymuyorsa 0 yazılır.",
+    "Üst bölümde 63 ve üstü yaparsan +35 bonus kazanırsın.",
+    "Full 25, Küçük kent (4 sıralı) 30, Büyük kent (5 sıralı) 40, Yatzy (5 aynı) 50 puan; Üçlü, Dörtlü ve Şans zarların toplamı.",
+    "Yatzy kutun 50 iken bir Yatzy daha atarsan +100 bonus; o zar Full ve kentlerde joker sayılır.",
+    "İkiniz de 13 kutuyu doldurunca en yüksek toplam kazanır."
+  ],
+  setup: [],
+  init(R){
+    const blank=()=>Array(13).fill(null);
+    return { turn:R.starter, d:[1,1,1,1,1], h:[0,0,0,0,0], r:0, rid:0, sc:{host:blank(), guest:blank()}, yb:{host:0,guest:0}, last:null,
+      score: R.state && R.state.score || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && !g.done ? g.turn : null; },
+  onRound(R){ RR=R; resetUi(R); },
+  bot(R){
+    RR=R;
+    const g=R.state; if(!g || g.done || g.turn!==R.role) return null;
+    const me=R.role, lvl=R.botLevel;
+    if(g.r===0) return {t:"roll", h:[0,0,0,0,0]};
+    const sheet=g.sc[me], open=[]; sheet.forEach((v,i)=>{ if(v==null) open.push(i); });
+    if(g.r<3){
+      let mask=0;
+      if(lvl==="kolay"){
+        const c=counts(g.d); let f=1; for(let v=2;v<=6;v++) if(c[v]>c[f] || (c[v]===c[f] && Math.random()<.4)) f=v;
+        if(Math.random()<.25) f=1+Math.floor(Math.random()*6);
+        for(let i=0;i<5;i++) if(g.d[i]===f) mask|=1<<i;
+        if(mask===31 || (Math.random()<.2 && g.r===2)) return {t:"score", c: botBest(g, me, false)};
+      } else {
+        // dedupe holds by kept multiset
+        const seen={}, memo={}; let bm=31, bv=-1e9;
+        for(let m=0;m<32;m++){
+          const kept=[]; for(let i=0;i<5;i++) if(m>>i&1) kept.push(g.d[i]); const key=kept.sort().join("");
+          if(seen[key]) continue; seen[key]=1;
+          let v=holdEV(g.d, m, sheet, open, memo);
+          if(m===31) v += 0.01; else if(g.r===1) v += 1.2;   // one more roll left after this one
+          if(lvl==="orta") v += Math.random()*3;
+          if(v>bv){ bv=v; bm=m; }
+        }
+        mask=bm;
+        if(mask===31) return {t:"score", c: botBest(g, me, lvl==="zor" || Math.random()<.6)};
+      }
+      const h=[0,1,2,3,4].map(i=>mask>>i&1);
+      return {t:"roll", h};
+    }
+    if(lvl==="kolay"){
+      if(Math.random()<.3){ const pos=open.filter(c=>calc(c,g.d,sheet)>0 && c!==12); if(pos.length) return {t:"score", c:pos[Math.floor(Math.random()*pos.length)]}; }
+      return {t:"score", c: botBest(g, me, false)};
+    }
+    return {t:"score", c: botBest(g, me, lvl==="zor" || Math.random()<.6)};
+  },
+  onAction(R, by, a){
+    RR=R;
+    if(!a || !R.state) return;
+    const g=clone(R.state); if(g.done || g.turn!==by) return;
+    const hv = h => Array.isArray(h) && h.length===5 ? h.map(x=>x?1:0) : null;
+    if(a.t==="hold"){
+      if(g.r<1 || g.r>=3) return; const h=hv(a.h); if(!h) return; g.h=h; R.setState(g); return;
+    }
+    if(a.t==="roll"){
+      if(g.r>=3) return;
+      const h = g.r===0 ? [0,0,0,0,0] : (hv(a.h) || g.h);
+      if(g.r>0 && h.every(Boolean)) return;
+      const rnd=new Uint32Array(5); crypto.getRandomValues(rnd);
+      for(let i=0;i<5;i++) if(!h[i]) g.d[i]=1+rnd[i]%6;
+      g.h=h; g.r++; g.rid++; R.setState(g); return;
+    }
+    if(a.t==="score"){
+      const c=a.c; if(g.r<1 || !Number.isInteger(c) || c<0 || c>12 || g.sc[by][c]!=null) return;
+      const sheet=g.sc[by], p=calc(c, g.d, sheet);
+      const y = isYatzy(g.d) && sheet[11]===50;
+      if(y) g.yb[by]++;
+      sheet[c]=p; g.last={by, c, p, y:y?1:0};
+      g.turn=other(by); g.r=0; g.h=[0,0,0,0,0];
+      if(full(g.sc.host) && full(g.sc.guest)){
+        g.done=1; const th=total(g.sc.host,g.yb.host), tg=total(g.sc.guest,g.yb.guest);
+        const w = th>tg ? "host" : tg>th ? "guest" : null; if(w) g.score[w]++;
+        R.setState(g);
+        R.end({ winner:w, text: R.nameOf("host")+" "+th+" – "+tg+" "+R.nameOf("guest")+" · Skor "+g.score.host+"–"+g.score.guest });
+        return;
+      }
+      R.setState(g);
+    }
+  },
+  render(R, el){
+    RR=R;
+    const g=R.state; if(!g) return;
+    if(ui.round!==R.round) resetUi(R);
+    if(!ui.skel || ui.skel.round!==R.round || !el.contains(ui.skel.S.turn)) build(R, el);
+    const S=ui.skel.S;
+    // new score written?
+    if(g.last && (!ui.lastScored || ui.lastScored.key!==JSON.stringify([g.last, g.sc.host.filter(v=>v!=null).length, g.sc.guest.filter(v=>v!=null).length]))){
+      const key=JSON.stringify([g.last, g.sc.host.filter(v=>v!=null).length, g.sc.guest.filter(v=>v!=null).length]);
+      const first = ui.lastScored===null && ui.rid===-1;
+      ui.lastScored={key, r:g.last.by, c:g.last.c};
+      if(!first && g.last.c===11 && g.last.p===50) boom("YATZY! 🎉");
+      else if(!first && g.last.y) boom("+100 Yatzy!");
+    }
+    if(g.turn!==R.role || g.r===0 || g.r>=3) ui.held=g.h.slice();
+    if(ui.rid!==g.rid){
+      const firstSeen = ui.rid===-1;
+      ui.rid=g.rid; ui.sel=null;
+      if(g.turn===R.role) ui.held=g.h.slice();
+      if(!firstSeen && g.r>0){ paint(R); animate(S, g, g.h); if(isYatzy(g.d) && g.r>0) setTimeout(()=>{ R.buzz([30,30,80]); },560); return; }
+    }
+    paint(R);
+  }
+});
+function boom(t){ const b=E("div","boom",t); document.body.appendChild(b); setTimeout(()=>b.remove(),1700); }
+})();
+</script>
+</body>
+</html>

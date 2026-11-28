@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Renk Avı</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.score{display:flex;justify-content:center;gap:14px;margin:-4px 0 10px;font-weight:700;font-size:14px}
+.peg{width:38px;height:38px;border-radius:50%;flex:none;position:relative;
+  box-shadow:inset 0 -4px 6px #0005,inset 0 3px 5px #fff6,0 3px 6px #0006;transition:transform .15s}
+.peg::after{content:"";position:absolute;left:22%;top:16%;width:28%;height:22%;border-radius:50%;background:#fff8;filter:blur(1px)}
+.peg.e{background:#0004!important;box-shadow:inset 0 2px 5px #0008;border:2px dashed #ffffff22}
+.peg.e::after{display:none}
+.peg.in{animation:drop .28s cubic-bezier(.3,1.6,.5,1)}
+@keyframes drop{0%{transform:scale(.3) translateY(-10px);opacity:.2}100%{transform:none;opacity:1}}
+.c0{background:#ff4d5e}.c1{background:#ffa53d}.c2{background:#ffe14d}.c3{background:#3ddc84}.c4{background:#4aa8ff}.c5{background:#a66cff}.c6{background:#ff7ac8}.c7{background:#f2f2f2}
+.slots{display:flex;gap:8px;justify-content:center;margin:4px 0 12px}
+.slots .peg{width:48px;height:48px;cursor:pointer}
+.slots .peg.cur{outline:2px solid var(--acc2);outline-offset:3px}
+.pal{display:grid;gap:8px;grid-template-columns:repeat(4,1fr);justify-items:center}
+.pal.n6{grid-template-columns:repeat(6,1fr)}
+.pal .peg{width:46px;height:46px;cursor:pointer}
+.pal .peg:active{transform:scale(.88)}
+.pal .peg.off{opacity:.18;pointer-events:none}
+.tools{display:flex;gap:8px}
+.tools .btn{margin-top:12px}
+.tools .btn.sec{flex:.55;white-space:nowrap;padding-left:6px;padding-right:6px}
+.board{display:flex;flex-direction:column;gap:6px}
+.gr{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:14px;background:#0002;border:1px solid #ffffff0a}
+.gr .no{width:20px;font-size:12px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
+.gr .pegs{display:flex;gap:6px;flex:1}
+.gr .peg{width:30px;height:30px}
+.board.n5 .gr .peg{width:27px;height:27px}
+.gr.win{background:linear-gradient(90deg,#4fd1a533,#4fd1a50a);border-color:#4fd1a566}
+.gr.newr{animation:pop .4s ease}
+.gr.ghost .peg{opacity:.35}
+.fb{display:grid;grid-template-columns:repeat(3,11px);gap:3px;width:39px;justify-content:end}
+.fb.n4{grid-template-columns:repeat(2,11px);width:25px}
+.fb i{width:11px;height:11px;border-radius:50%;background:#ffffff14}
+.fb i.b{background:#0b0712;box-shadow:0 0 0 1.5px #ffffffcc}
+.fb i.w{background:#fff;box-shadow:0 0 5px #fff8}
+.fbtxt{font-size:11px;color:var(--mute);width:42px;text-align:right;white-space:nowrap}
+.sect{display:flex;justify-content:space-between;align-items:baseline;margin:2px 2px 8px}
+.sect b{font-size:16px}
+.sect small{color:var(--mute);font-size:12px}
+.mycode{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.mycode .pegs{display:flex;gap:6px}
+.mycode .peg{width:26px;height:26px}
+.hint{font-size:13px;color:var(--mute);text-align:center;margin:8px 0 0}
+.legend{display:flex;justify-content:center;gap:14px;font-size:12px;color:var(--mute);margin-top:10px}
+.legend span{display:flex;align-items:center;gap:5px}
+.legend i{width:11px;height:11px;border-radius:50%;display:inline-block}
+.wait{display:flex;align-items:center;gap:8px;justify-content:center;font-size:14px;color:var(--mute);padding:6px}
+.empty{font-size:13px;color:var(--mute);text-align:center;padding:8px}
+.reveal{display:flex;gap:6px;justify-content:center;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+"use strict";
+const CNAMES = ["Kırmızı","Turuncu","Sarı","Yeşil","Mavi","Mor","Pembe","Beyaz"];
+const other = r => r==="host" ? "guest" : "host";
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/* ---------- logic ---------- */
+const FS=new Int8Array(10), FG=new Int8Array(10);
+function fb(sec, gs){
+  let b=0; FS.fill(0); FG.fill(0);
+  for(let i=0;i<sec.length;i++){ const a=sec.charCodeAt(i)-48, c=gs.charCodeAt(i)-48; if(a===c) b++; else { FS[a]++; FG[c]++; } }
+  let w=0; for(let k=0;k<10;k++) w+=FS[k]<FG[k]?FS[k]:FG[k];
+  return [b,w];
+}
+function validCode(s, g){
+  if(typeof s!=="string" || s.length!==g.n) return false;
+  for(const ch of s){ const v=ch.charCodeAt(0)-48; if(v<0 || v>=g.k) return false; }
+  if(!g.rep && new Set(s).size!==s.length) return false;
+  return true;
+}
+function allCodes(n, k, rep){
+  const out=[], cur=[];
+  (function rec(){ if(cur.length===n){ out.push(cur.join("")); return; }
+    for(let c=0;c<k;c++){ if(!rep && cur.includes(c)) continue; cur.push(c); rec(); cur.pop(); } })();
+  return out;
+}
+function randCode(g){ const a=allCodes(g.n,g.k,g.rep); return a[Math.floor(Math.random()*a.length)]; }
+
+/* ---------- robot ---------- */
+const CACHE={};
+function codes(g){ const key=g.n+"-"+g.k+"-"+g.rep; return CACHE[key] || (CACHE[key]=allCodes(g.n,g.k,g.rep)); }
+function botGuess(g, me, lvl){
+  const all=codes(g), hist=g.gs[me];
+  let cand=all.filter(c=>hist.every(h=>{ const f=fb(c,h[0]); return f[0]===h[1] && f[1]===h[2]; }));
+  if(!cand.length) cand=all;
+  const pick=a=>a[Math.floor(Math.random()*a.length)];
+  if(lvl==="kolay" && hist.length<g.max-2 && Math.random()<.35) return pick(all);
+  if(lvl!=="zor" || cand.length===1) return pick(cand);
+  if(!hist.length){ // good openers
+    if(g.n===4) return g.rep ? "0011" : "0123";
+    return g.rep ? "00112" : "01234";
+  }
+  // minimax (Knuth-like): minimise the largest remaining group; prefer candidate guesses
+  const pool = cand.length<=15 && all.length<=1400 ? all : cand.length<=150 ? cand : null;
+  if(!pool) return pick(cand);
+  const cset=new Set(cand); let best=null, bs=1e9, bc=false;
+  for(const gs of pool){
+    const m={}; let worst=0;
+    for(const c of cand){ const f=fb(c,gs), k=f[0]*10+f[1]; const v=(m[k]||0)+1; m[k]=v; if(v>worst){ worst=v; if(worst>bs) break; } }
+    const isC=cset.has(gs);
+    if(worst<bs || (worst===bs && isC && !bc)){ bs=worst; best=gs; bc=isC; }
+  }
+  return best || pick(cand);
+}
+
+/* ---------- local UI state ---------- */
+let RR=null;
+const ui = { round:-1, draft:[], guess:[], ansId:null, ansAt:0, askAt:0, revAt:0, wasConn:false, seen:{host:0,guest:0}, showCode:true };
+function resetUi(R){ ui.round=R.round; ui.draft=[]; ui.guess=[]; ui.ansId=null; ui.ansAt=0; ui.askAt=0; ui.revAt=0; ui.seen={host:0,guest:0}; }
+function myCode(R){ return R.store.get("code", null); }
+function E(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
+function peg(c, extra){ return E("div","peg "+(c==null||c===""?"e":"c"+c)+(extra?" "+extra:"")); }
+
+/* ---------- host logic ---------- */
+function record(R, g, by, code, b, w){
+  g.gs[by].push([code, b, w]); g.pend=null;
+  if(b===g.n) g.ok[by]=1;
+  const S=g.st, O=other(S);
+  if(by===S){ g.turn=O; R.setState(g); return; }
+  // a full round is over (starter then the other)
+  if(g.ok[S] || g.ok[O] || g.gs[O].length>=g.max){
+    const w2 = g.ok[S] && g.ok[O] ? null : g.ok[S] ? S : g.ok[O] ? O : null;
+    if(w2) g.score[w2]++;
+    g.done=1; g.rv.host=myCode(R); g.turn=null;
+    R.setState(g);
+    const n=x=>g.gs[x].length;
+    const txt = w2 ? R.nameOf(w2)+" "+n(w2)+". tahminde çözdü" : (g.ok[S] ? "İkiniz de "+n(S)+" tahminde çözdünüz" : "Kimse kodu çözemedi");
+    R.end({ winner:w2, text: txt+" · Skor "+g.score.host+"–"+g.score.guest });
+    askReveal(R);
+    return;
+  }
+  g.turn=S; R.setState(g);
+}
+function sendAsk(R){ const g=R.state; if(!g || !g.pend) return; ui.askAt=Date.now(); R.send({t:"ask", id:g.pend.id, c:g.pend.c}); }
+function askReveal(R){ ui.revAt=Date.now(); R.send({t:"revreq"}); }
+function guestAnswer(R, id, c){
+  const g=R.state, sec=myCode(R); if(!g || !sec || !g.pend || g.pend.id!==id || g.pend.c!==c) return;
+  const f=fb(sec, c); ui.ansId=id; ui.ansAt=Date.now();
+  R.send({t:"ans", id, b:f[0], w:f[1]});
+}
+setInterval(()=>{
+  const R=RR; if(!R || !R.state || !R.connected) return; const g=R.state, now=Date.now();
+  if(R.isHost){
+    if(g.pend && now-ui.askAt>2500) sendAsk(R);
+    if(R.ended && g.rv && !g.rv.guest && now-ui.revAt>2500) askReveal(R);
+  } else if(g.pend && (ui.ansId!==g.pend.id || now-ui.ansAt>2500)) guestAnswer(R, g.pend.id, g.pend.c);
+}, 1200);
+
+/* ---------- rendering ---------- */
+function scoreRow(R, g){ const sc=E("div","score");
+  sc.append(E("span","who host",R.nameOf("host")+" "+g.score.host), document.createTextNode("–"), E("span","who guest",g.score.guest+" "+R.nameOf("guest"))); return sc; }
+function palette(g, onPick, used){
+  const p=E("div","pal"+(g.k===6?" n6":""));
+  for(let c=0;c<g.k;c++){ const d=peg(c, !g.rep && used.includes(c) ? "off" : ""); d.title=CNAMES[c]; d.onclick=()=>onPick(c); p.appendChild(d); }
+  return p;
+}
+function slots(g, arr, onTap){
+  const s=E("div","slots"); const cur=arr.findIndex(x=>x==null); const first = cur<0 ? (arr.length<g.n ? arr.length : -1) : cur;
+  for(let i=0;i<g.n;i++){ const v=arr[i]; const d=peg(v, (i===first?"cur":"")+(v!=null && ui.lastPut===i ? " in" : "")); d.onclick=()=>onTap(i); s.appendChild(d); }
+  ui.lastPut=null; return s;
+}
+function put(arr, g, c){ let i=-1; for(let j=0;j<g.n;j++) if(arr[j]==null){ i=j; break; } if(i<0) return false; arr[i]=c; ui.lastPut=i; return true; }
+function full(arr, g){ for(let j=0;j<g.n;j++) if(arr[j]==null) return false; return true; }
+function fbEl(g, b, w){ const f=E("div","fb"+(g.n===4?" n4":"")); for(let i=0;i<g.n;i++) f.appendChild(E("i", i<b?"b":i<b+w?"w":"")); return f; }
+function boardEl(g, rows, ghost, winCode){
+  const bd=E("div","board"+(g.n===5?" n5":""));
+  rows.forEach((r,i)=>{ const row=E("div","gr"+(r[1]===g.n?" win":"")); row.appendChild(E("div","no",String(i+1)));
+    const ps=E("div","pegs"); for(const ch of r[0]) ps.appendChild(peg(+ch)); row.append(ps, fbEl(g, r[1], r[2])); bd.appendChild(row); });
+  if(ghost){ const row=E("div","gr ghost"); row.appendChild(E("div","no",String(rows.length+1)));
+    const ps=E("div","pegs"); for(const ch of ghost) ps.appendChild(peg(+ch)); row.append(ps, E("div","fbtxt","…")); bd.appendChild(row); }
+  if(!rows.length && !ghost) bd.appendChild(E("div","empty","Henüz tahmin yok"));
+  return bd;
+}
+function codeRow(g, code, label){
+  const c=E("div","card mycode"); const l=E("div"); l.append(E("div","sub",label)); l.firstChild.style.margin="0";
+  const ps=E("div","pegs"); if(code) for(const ch of code) ps.appendChild(peg(+ch)); else for(let i=0;i<g.n;i++) ps.appendChild(peg(null));
+  c.append(l, ps); return c;
+}
+
+function renderSecret(R, el, g){
+  const me=R.role, ready=g.ready[me], oppReady=g.ready[other(me)];
+  el.appendChild(E("div","turn "+(ready?"them":"me"), ready ? R.oppName+" kodunu seçiyor…" : "Gizli kodunu seç 🎨"));
+  el.appendChild(scoreRow(R,g));
+  const card=E("div","card");
+  if(!ready){
+    if(ui.draft.length!==g.n) ui.draft=Array(g.n).fill(null);
+    card.appendChild(E("p","sub","Kodun sadece senin telefonunda kalır. "+(g.rep?"Aynı renk birden çok kez kullanılabilir.":"Her renk en fazla bir kez."))).style.margin="0 0 10px";
+    card.appendChild(slots(g, ui.draft, i=>{ ui.draft[i]=null; R.render(); }));
+    card.appendChild(palette(g, c=>{ if(put(ui.draft,g,c)){ R.buzz(10); R.render(); } }, ui.draft.filter(x=>x!=null)));
+    const tools=E("div","tools");
+    const bR=E("button","btn sec","🎲 Rastgele"); bR.onclick=()=>{ ui.draft=randCode(g).split("").map(Number); R.render(); };
+    const bOk=E("button","btn","Bu kodu tut ✓"); bOk.disabled=!full(ui.draft,g);
+    bOk.onclick=()=>{ if(!full(ui.draft,g)) return; const s=ui.draft.join(""); if(!validCode(s,g)) return; R.store.set("code", s); R.act({t:"ready"}); };
+    tools.append(bR,bOk); card.appendChild(tools);
+  } else {
+    const c=myCode(R);
+    card.appendChild(E("p","sub","Kodun hazır:")).style.margin="0 0 8px";
+    const ps=E("div","reveal"); if(c) for(const ch of c) ps.appendChild(peg(+ch)); card.appendChild(ps);
+  }
+  el.appendChild(card);
+  const w=E("div","wait"); w.append(E("span","dot "+(oppReady?"on":"wait")), E("span",null, oppReady ? R.oppName+" hazır" : R.oppName+" kodunu seçiyor…")); el.appendChild(w);
+}
+
+function renderPlay(R, el, g){
+  const me=R.role, op=other(me), mine=!g.done && g.turn===me && !g.pend;
+  // turn banner
+  const lastTry = !g.done && g.turn===other(g.st) && g.ok[g.st];
+  const t=E("div","turn "+(mine?"me":"them"));
+  t.textContent = g.done ? "Oyun bitti" : g.pend ? (g.pend.by===me ? "Tahminin kontrol ediliyor…" : R.oppName+" tahmin etti…")
+    : mine ? (lastTry ? "Son şansın! "+R.oppName+" kodunu çözdü 😱" : "Sıra sende, tahmin et 🔍") : "Sıra "+R.loc(R.oppName);
+  el.appendChild(t); el.appendChild(scoreRow(R,g));
+  // my board (guessing opponent's code)
+  const c1=E("div","card");
+  const h=E("div","sect"); h.append(E("b",null,R.gen(R.oppName)+" kodu"), E("small",null,g.gs[me].length+" / "+g.max+" tahmin"));
+  c1.appendChild(h);
+  const ghost = g.pend && g.pend.by===me ? g.pend.c : null;
+  c1.appendChild(boardEl(g, g.gs[me], ghost));
+  if(g.done && g.rv[op]){ const r=E("div","reveal"); r.style.marginTop="10px"; r.appendChild(E("span","sub","Kod: ")).style.margin="6px 4px 0 0"; for(const ch of g.rv[op]) r.appendChild(peg(+ch)); c1.appendChild(r); }
+  if(mine){
+    if(ui.guess.length!==g.n) ui.guess=Array(g.n).fill(null);
+    const inp=E("div"); inp.style.marginTop="12px";
+    inp.appendChild(slots(g, ui.guess, i=>{ ui.guess[i]=null; R.render(); }));
+    inp.appendChild(palette(g, c=>{ if(put(ui.guess,g,c)){ R.buzz(10); R.render(); } }, ui.guess.filter(x=>x!=null)));
+    const tools=E("div","tools");
+    const bC=E("button","btn sec","Temizle"); bC.onclick=()=>{ ui.guess=Array(g.n).fill(null); R.render(); };
+    const bG=E("button","btn","Tahmin et"); bG.disabled=!full(ui.guess,g);
+    bG.onclick=()=>{ if(!full(ui.guess,g)) return; if(!R.connected){ R.toast("Bağlantı bekleniyor…"); return; }
+      const s=ui.guess.join(""); if(!validCode(s,g)){ R.toast("Bu kodda aynı renk iki kez olamaz"); return; }
+      ui.guess=Array(g.n).fill(null); R.act({t:"guess", c:s}); };
+    tools.append(bC,bG); inp.appendChild(tools);
+    c1.appendChild(inp);
+    const lg=E("div","legend"); const a=E("span"), b=E("span"); const ib=E("i"); ib.style.cssText="background:#0b0712;box-shadow:0 0 0 1.5px #fffc"; const iw=E("i"); iw.style.background="#fff";
+    a.append(ib, document.createTextNode("doğru renk, doğru yer")); b.append(iw, document.createTextNode("doğru renk, yanlış yer")); lg.append(a,b); c1.appendChild(lg);
+  }
+  el.appendChild(c1);
+  // their board (guessing my code)
+  const c2=E("div","card");
+  const h2=E("div","sect"); h2.append(E("b",null,R.gen(R.oppName)+" tahminleri"), E("small",null,g.gs[op].length+" / "+g.max));
+  c2.appendChild(h2);
+  c2.appendChild(boardEl(g, g.gs[op], g.pend && g.pend.by===op ? g.pend.c : null));
+  el.appendChild(c2);
+  el.appendChild(codeRow(g, myCode(R), "Senin gizli kodun"));
+  // toast for the opponent's new guess
+  const n=g.gs[op].length; if(n>ui.seen[op] && ui.seen[op]>=0){ const r=g.gs[op][n-1]; if(ui.seen.init) R.toast(R.oppName+": "+r[1]+" siyah, "+r[2]+" beyaz"+(r[1]===g.n?" · kodunu çözdü!":"")); }
+  ui.seen[op]=n; ui.seen.init=1;
+}
+
+Room.mount({
+  id: "renkavi",
+  title: "Renk Avı",
+  icon: "🎨",
+  tagline: "Gizli renk kodunu tut, rakibinkini ondan önce çöz.",
+  rules: [
+    "İkiniz de gizli bir renk kodu seçersiniz; kod sadece kendi telefonunuzda kalır.",
+    "Sırayla rakibin kodunu tahmin edersiniz. Her siyah pim doğru renk doğru yer, her beyaz pim doğru renk yanlış yer demek.",
+    "Pimler hangi renge ait olduğunu söylemez, sadece kaç tane olduğunu.",
+    "Kodu ilk çözen kazanır; ama ilk başlayan çözerse diğerine son bir hak verilir, o da çözerse berabere.",
+    "4 renkte 10, 5 renkte 12 tahmin hakkı var; kimse çözemezse berabere."
+  ],
+  setup: [
+    { key:"kind", label:"Kod", choices:[["4-6","4 renk / 6 seçenek"],["5-8","5 renk / 8 seçenek"]], def:"4-6" },
+    { key:"rep", label:"Aynı renk tekrar", choices:[[1,"Var"],[0,"Yok"]], def:1 }
+  ],
+  init(R){
+    const five = R.settings.kind==="5-8";
+    return { n: five?5:4, k: five?8:6, rep: R.settings.rep===0 ? 0 : 1, max: five?12:10, ph:"secret", ready:{host:false,guest:false},
+      st:R.starter, turn:R.starter, gs:{host:[],guest:[]}, ok:{host:0,guest:0}, pend:null, rv:{host:null,guest:null},
+      score: R.state && R.state.score || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && g.ph==="play" && !g.done && !g.pend ? g.turn : null; },
+  onRound(R){ RR=R; if(ui.round!==R.round) resetUi(R); },
+  bot(R){
+    RR=R; const g=R.state; if(!g || g.done) return null;
+    const me=R.role;
+    if(g.ph==="secret"){
+      if(g.ready[me]) return null;
+      if(!myCode(R)) R.store.set("code", randCode(g));
+      return {t:"ready"};
+    }
+    if(g.pend && g.pend.by!==me){ if(ui.ansId!==g.pend.id) guestAnswer(R, g.pend.id, g.pend.c); return null; }
+    if(g.turn!==me || g.pend) return null;
+    return {t:"guess", c: botGuess(g, me, R.botLevel)};
+  },
+  onAction(R, by, a){
+    RR=R; if(!a || !R.state) return;
+    const g=clone(R.state); if(g.done) return;
+    if(a.t==="ready"){
+      if(g.ph!=="secret" || g.ready[by]) return;
+      if(by==="host" && !validCode(myCode(R), g)) return;
+      g.ready[by]=true;
+      if(g.ready.host && g.ready.guest){ g.ph="play"; g.turn=g.st; }
+      R.setState(g); return;
+    }
+    if(a.t==="guess"){
+      if(g.ph!=="play" || g.turn!==by || g.pend || !validCode(a.c, g) || g.gs[by].length>=g.max) return;
+      if(by==="guest"){ const sec=myCode(R); if(!sec) return; const f=fb(sec, a.c); record(R, g, by, a.c, f[0], f[1]); return; }
+      g.pend={by, c:a.c, id:Date.now().toString(36)+Math.random().toString(36).slice(2,5)};
+      R.setState(g); sendAsk(R); return;
+    }
+  },
+  onMessage(R, from, d){
+    RR=R; if(!d) return;
+    const g=R.state; if(!g) return;
+    if(R.isHost){
+      if(d.t==="ans" && from==="guest"){
+        if(!g.pend || g.pend.id!==d.id || g.done) return;
+        const b=d.b, w=d.w;
+        if(!Number.isInteger(b) || !Number.isInteger(w) || b<0 || w<0 || b+w>g.n || (b===g.n-1 && w===1)) return;
+        record(R, clone(g), "host", g.pend.c, b, w);
+      } else if(d.t==="reveal" && from==="guest"){
+        if(!R.ended || !g.rv || g.rv.guest || !validCode(d.c, g)) return;
+        const ng=clone(g); ng.rv.guest=d.c; R.setState(ng);
+      }
+    } else {
+      if(d.t==="ask") guestAnswer(R, d.id, d.c);
+      else if(d.t==="revreq" && R.ended && myCode(R)) R.send({t:"reveal", c:myCode(R)});
+    }
+  },
+  render(R, el){
+    RR=R;
+    const g=R.state; if(!g) return;
+    if(ui.round!==R.round) resetUi(R);
+    if(R.isHost){ if(R.connected && !ui.wasConn && g.pend) sendAsk(R); }
+    else if(g.pend && g.pend.by==="host" && ui.ansId!==g.pend.id) setTimeout(()=>{ const s=RR.state; if(s && s.pend && ui.ansId!==s.pend.id) guestAnswer(RR, s.pend.id, s.pend.c); }, 0);
+    ui.wasConn=R.connected;
+    el.innerHTML="";
+    if(g.ph==="secret") renderSecret(R, el, g); else renderPlay(R, el, g);
+  }
+});
+})();
+</script>
+</body>
+</html>
