@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Dama</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.dm{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.dm .score{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px}
+.dm .sp{display:flex;align-items:center;gap:8px;padding:7px 11px;border-radius:14px;background:#0003;border:1px solid var(--line);font-weight:800;min-width:0;transition:border-color .3s, box-shadow .3s}
+.dm .sp.now{border-color:currentColor;box-shadow:0 0 16px -4px currentColor}
+.dm .sp.host{color:var(--p1)} .dm .sp.guest{color:var(--p2)}
+.dm .sp b{font-size:21px;color:var(--text);font-variant-numeric:tabular-nums}
+.dm .sp .nm{max-width:88px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.dm .dash{color:var(--mute);font-weight:700}
+.mini-pc{display:inline-block;width:16px;height:16px;border-radius:50%;flex:none;vertical-align:-3px}
+.mini-pc.w{background:radial-gradient(circle at 35% 30%,#fff 0 10%,#f1e4cc 45%,#cdb68f 100%);box-shadow:inset 0 -2px 3px #0003}
+.mini-pc.b{background:radial-gradient(circle at 35% 30%,#7a7590 0 8%,#3a3550 45%,#1b1828 100%);box-shadow:inset 0 -2px 3px #0006, 0 0 0 1px #ffffff30}
+.dm .turn .mini-pc{margin-right:6px}
+
+.dm .capt-row{display:flex;align-items:center;gap:3px;min-height:20px;margin:0 2px 6px;flex-wrap:wrap}
+.dm .capt-row .lab{font-size:12px;color:var(--mute);margin-right:4px}
+.dm .capt-row .mini-pc{width:13px;height:13px;margin-right:-4px;animation:pop .3s ease}
+
+.dm .frame{position:relative;padding:8px;border-radius:18px;background:linear-gradient(160deg,#8a5a34,#6b4224 60%,#55331b);
+  box-shadow:0 14px 34px #0009, inset 0 2px 0 #ffffff30, inset 0 -4px 0 #0005}
+.dm .board{display:grid;grid-template-columns:repeat(8,1fr);border-radius:10px;overflow:hidden;box-shadow:inset 0 0 0 1px #0006;position:relative}
+.dm .sq{position:relative;aspect-ratio:1;background:#e7c793;box-shadow:inset 0 0 0 .5px #7a4f2a88}
+.dm .sq.alt{background:#dcb77f}
+.dm .sq.last{background:#f3d98a}
+.dm .sq.last.alt{background:#ead07f}
+.dm .sq.path::before{content:"";position:absolute;inset:38%;border-radius:50%;background:#c0803a66}
+.dm .sq.tgt{cursor:pointer}
+.dm .sq.tgt::after{content:"";position:absolute;inset:32%;border-radius:50%;background:radial-gradient(circle,#4fd1a5 0 55%,#4fd1a500 70%);animation:breathe 1.1s ease-in-out infinite}
+.dm .sq.tgt.capt::after{inset:22%;background:none;border:3px solid #ff6f91;box-shadow:0 0 10px #ff6f91aa}
+@keyframes breathe{50%{transform:scale(.8);opacity:.75}}
+.dm .pc{position:absolute;inset:9%;border-radius:50%;z-index:2;display:flex;align-items:center;justify-content:center;font-size:20px;transition:transform .15s, box-shadow .2s}
+.dm .pc.w{background:radial-gradient(circle at 35% 28%,#fff 0 12%,#f5ead6 40%,#d9c39c 85%,#bea271 100%);box-shadow:0 3px 0 #9c8257, 0 5px 6px #0006, inset 0 0 0 3px #ffffff55}
+.dm .pc.b{background:radial-gradient(circle at 35% 28%,#8a85a5 0 8%,#45405e 40%,#26223a 85%,#16131f 100%);box-shadow:0 3px 0 #0d0b14, 0 5px 6px #0007, inset 0 0 0 3px #ffffff18}
+.dm .pc::before{content:"";position:absolute;inset:18%;border-radius:50%;border:2px solid #0000001c}
+.dm .pc.b::before{border-color:#ffffff1a}
+.dm .pc.k span{position:relative;font-size:min(5vw,21px);line-height:1;filter:drop-shadow(0 1px 1px #0008)}
+.dm .pc.mv{cursor:pointer}
+.dm .pc.mv::after{content:"";position:absolute;inset:-6%;border-radius:50%;box-shadow:0 0 0 2px #4fd1a5aa;animation:breathe 1.4s ease-in-out infinite}
+.dm .pc.sel{transform:translateY(-4px) scale(1.07);box-shadow:0 0 0 3px #4fd1a5, 0 8px 14px #0008}
+.dm .pc.sel::after{display:none}
+.dm .pc.taken{opacity:.35;filter:grayscale(1);transform:scale(.8)}
+.dm .pc.gone{animation:gone .6s ease-in forwards;z-index:1}
+@keyframes gone{0%{transform:scale(1);opacity:1}40%{transform:scale(1.15);opacity:.9}100%{transform:scale(.2);opacity:0}}
+.dm .pc.lose{filter:saturate(.4) brightness(.7)}
+.dm .info{text-align:center;color:var(--mute);font-size:14px;margin-top:12px;min-height:20px}
+.dm .info b{color:var(--warn)}
+.dm .btns{display:flex;gap:10px;margin-top:10px}
+.dm .btns .btn{margin-top:0}
+.dm .coords{display:none}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+/* ================= ENGINE (also runs inside a Web Worker) =================
+   Board: array[64], index r*8+c, r=0 is the top row (black's side).
+   1 = white man, 2 = white dama, -1 = black man, -2 = black dama.  White moves up (r decreasing). */
+function DamaEngine(){
+  const DR=[-1,1,0,0], DC=[0,0,-1,1];
+  function gen(b, side){
+    let caps=[], best=0;
+    const path=[], cap=[];
+    for(let s=0;s<64;s++){
+      const v=b[s]; if(v*side<=0) continue;
+      const king = v===2 || v===-2, back = side===1 ? 1 : 0;
+      b[s]=0; path.length=0; cap.length=0; path.push(s);
+      const dfs=(cur, lastD)=>{
+        let found=false; const r=cur>>3, c=cur&7;
+        for(let d=0;d<4;d++){
+          const dr=DR[d], dc=DC[d];
+          if(!king){
+            if(d===back) continue;
+            const r1=r+dr, c1=c+dc, r2=r+2*dr, c2=c+2*dc;
+            if(r2<0||r2>7||c2<0||c2>7) continue;
+            const s1=r1*8+c1, s2=r2*8+c2;
+            if(b[s1]*side<0 && b[s2]===0){
+              const t=b[s1]; b[s1]=0; path.push(s2); cap.push(s1);
+              dfs(s2,d); path.pop(); cap.pop(); b[s1]=t; found=true;
+            }
+          } else {
+            if(lastD>=0 && d===(lastD^1)) continue;      // no 180° turn
+            let k=1, rr=r+dr, cc=c+dc;
+            while(rr>=0&&rr<=7&&cc>=0&&cc<=7 && b[rr*8+cc]===0){ rr+=dr; cc+=dc; }
+            if(rr<0||rr>7||cc<0||cc>7) continue;
+            const s1=rr*8+cc; if(b[s1]*side>=0) continue;
+            let r2=rr+dr, c2=cc+dc;
+            while(r2>=0&&r2<=7&&c2>=0&&c2<=7 && b[r2*8+c2]===0){
+              const s2=r2*8+c2;
+              const t=b[s1]; b[s1]=0; path.push(s2); cap.push(s1);
+              dfs(s2,d); path.pop(); cap.pop(); b[s1]=t; found=true;
+              r2+=dr; c2+=dc;
+            }
+          }
+        }
+        if(!found && cap.length){
+          if(cap.length>best){ best=cap.length; caps=[]; }
+          if(cap.length===best) caps.push({ p:path.slice(), c:cap.slice() });
+        }
+      };
+      dfs(s,-1);
+      b[s]=v;
+    }
+    if(caps.length) return caps;
+    const out=[];
+    for(let s=0;s<64;s++){
+      const v=b[s]; if(v*side<=0) continue;
+      const king = v===2 || v===-2, back = side===1 ? 1 : 0, r=s>>3, c=s&7;
+      for(let d=0;d<4;d++){
+        if(!king && d===back) continue;
+        let rr=r+DR[d], cc=c+DC[d];
+        while(rr>=0&&rr<=7&&cc>=0&&cc<=7 && b[rr*8+cc]===0){
+          out.push({ p:[s, rr*8+cc], c:[] });
+          if(!king) break;
+          rr+=DR[d]; cc+=DC[d];
+        }
+      }
+    }
+    return out;
+  }
+  function apply(b, m){
+    const from=m.p[0], to=m.p[m.p.length-1]; let v=b[from];
+    b[from]=0; for(const x of m.c) b[x]=0;
+    if(v===1 && (to>>3)===0) v=2; else if(v===-1 && (to>>3)===7) v=-2;
+    b[to]=v; return b;
+  }
+  const ADV=[0,3,7,12,19,28,40,0];
+  function evaluate(b, side){
+    let s=0, wm=0, bm=0, wk=0, bk=0;
+    for(let i=0;i<64;i++){ const v=b[i]; if(!v) continue; const r=i>>3, c=i&7;
+      const ctr = (c>=2&&c<=5) ? 3 : 0;
+      if(v===1){ wm++; s+=100+ADV[6-r<0?0:6-r]+ctr; }
+      else if(v===-1){ bm++; s-=100+ADV[r-1<0?0:r-1]+ctr; }
+      else if(v===2){ wk++; s+=330; }
+      else { bk++; s-=330; } }
+    const wt=wm+wk, bt=bm+bk;
+    if(wt && bt){ s += (wt-bt) * 120 / (wt+bt); }      // trading down when ahead is good
+    return side*s;
+  }
+  const STOP={};
+  let nodes=0, deadline=0;
+  function search(b, side, depth, alpha, beta, ply){
+    if((++nodes & 1023)===0 && Date.now()>deadline) throw STOP;
+    const ms=gen(b, side);
+    if(!ms.length) return -100000+ply;
+    if(depth<=0 && (!ms[0].c.length || ply>40)) return evaluate(b, side);
+    const nd = ms.length===1 ? depth : depth-1;
+    for(const m of ms){
+      const v=-search(apply(b.slice(),m), -side, nd, -beta, -alpha, ply+1);
+      if(v>alpha){ alpha=v; if(alpha>=beta) break; }
+    }
+    return alpha;
+  }
+  function think(job){
+    const b=job.b, side=job.side, lvl=job.level;
+    let ms=gen(b.slice(), side);
+    if(!ms.length) return null;
+    if(ms.length===1) return ms[0].p;
+    if(lvl==="kolay" && Math.random()<.25) return ms[Math.floor(Math.random()*ms.length)].p;
+    const maxD = lvl==="kolay" ? 2 : lvl==="orta" ? 4 : 30;
+    const noise = lvl==="kolay" ? 40 : lvl==="orta" ? 12 : 0;
+    deadline = Date.now() + (job.ms || (lvl==="zor" ? 700 : 400)); nodes=0;
+    let best=ms[0];
+    for(let d=1; d<=maxD; d++){
+      let a=-1e9, bm=null;
+      try{
+        for(const m of ms){
+          let v=-search(apply(b.slice(),m), -side, d-1, -1e9, -a, 1);
+          if(noise) v += (Math.random()*2-1)*noise;
+          if(v>a || !bm){ a=v; bm=m; }
+        }
+      }catch(e){ if(e===STOP) break; throw e; }
+      best=bm; ms=[bm].concat(ms.filter(m=>m!==bm));
+      if(a>90000) break;
+    }
+    return best.p;
+  }
+  return { gen, apply, think, evaluate };
+}
+const E = DamaEngine(); window.__damaE = E;
+
+/* ================= helpers ================= */
+const CH = { ".":0, "w":1, "W":2, "b":-1, "B":-2 };
+function dec(s){ const b=new Array(64); for(let i=0;i<64;i++) b[i]=CH[s[i]]; return b; }
+function enc(b){ let s=""; for(const v of b) s += v===0?".":v===1?"w":v===2?"W":v===-1?"b":"B"; return s; }
+function startBoard(){ const b=new Array(64).fill(0); for(let c=0;c<8;c++){ b[8+c]=b[16+c]=-1; b[40+c]=b[48+c]=1; } return b; }
+const sideOf=(g, role)=> role===g.white ? 1 : -1;
+const sameP=(a,b)=> a.length===b.length && a.every((x,i)=>x===b[i]);
+function count(b, side){ let n=0; for(const v of b) if(v*side>0) n++; return n; }
+
+/* robot: search runs in a worker so the page never freezes */
+let worker=null, workerBad=false, jobCb={}, jobId=0;
+function runEngine(job, cb){
+  if(!worker && !workerBad){
+    try{
+      const src="const E=("+DamaEngine.toString()+")();onmessage=e=>{postMessage({id:e.data.id,p:E.think(e.data.job)});};";
+      worker=new Worker(URL.createObjectURL(new Blob([src],{type:"text/javascript"})));
+      worker.onmessage=e=>{ const f=jobCb[e.data.id]; delete jobCb[e.data.id]; f && f(e.data.p); };
+      worker.onerror=()=>{ workerBad=true; worker=null; };
+    }catch(e){ workerBad=true; worker=null; }
+  }
+  if(worker){ const id=++jobId; jobCb[id]=cb; worker.postMessage({id, job}); }
+  else { job.ms=45; setTimeout(()=>cb(E.think(job)), 0); }
+}
+let botBusy=null, botDone=null;
+
+/* ================= UI local state ================= */
+let sel=[], lastKey="", animN=-1, sentKey=null;
+
+function scoreText(R, g){ return "Skor: " + R.nameOf("host") + " " + g.score.host + " – " + g.score.guest + " " + R.nameOf("guest"); }
+
+function finish(R, g, winner, text, delay){
+  if(winner) g.score[winner]++;
+  g.over=1; R.setState(g);
+  setTimeout(()=>{ if(!R.ended) R.end({ winner, text: text + " " + scoreText(R, g) }); }, delay);
+}
+
+Room.mount({
+  id: "dama",
+  title: "Dama",
+  icon: "⚫",
+  tagline: "Türk daması: ileri ve yana git, atla, ye, dama çık!",
+  rules: [
+    "Taşlar bir kare ileri ya da yana gider; geriye ve çapraza gitmez.",
+    "Taş almak zorunlu: yanındaki rakip taşın üstünden atlayıp arkasındaki boş kareye geçersin, alabildiğin kadar art arda alırsın.",
+    "Birden çok yol varsa en çok taş alan yolu seçmek zorundasın. Alınan taşlar atlandığı anda kalkar.",
+    "Son sıraya varan taş dama olur: dört yöne istediği kadar gider, uzaktaki taşı da alır (alırken geri dönemez).",
+    "Rakibin taşı ya da oynayacak hamlesi kalmazsa kazanırsın. İki tarafta tek taş kalırsa ya da 25'er hamle taş alınmazsa berabere."
+  ],
+  setup: [],
+  init(R){
+    const prev = R.state;
+    return { b: enc(startBoard()), turn: R.starter, white: R.starter, last: [], cap: [], n: 0, np: 0, over: 0,
+             score: prev && prev.score || { host:0, guest:0 } };
+  },
+  turnOf(g){ return g && !g.over ? g.turn : null; },
+  onRound(){ sel=[]; lastKey=""; animN=-1; sentKey=null; botBusy=null; botDone=null; },
+  bot(R){
+    const g=R.state; if(!g || g.over || g.turn!==R.role) return null;
+    const key=g.n+":"+g.b;
+    if(botBusy===key || botDone===key) return null;
+    botBusy=key;
+    runEngine({ b: dec(g.b), side: sideOf(g, R.role), level: R.botLevel }, p=>{
+      if(botBusy===key) botBusy=null;
+      const cur=R.state;
+      if(!p || !cur || cur.over || R.ended || cur.turn!==R.role || cur.n+":"+cur.b!==key) return;
+      botDone=key; R.act({ p });
+    });
+    return null;
+  },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(!g || g.over || g.turn!==by || !a || !Array.isArray(a.p)) return;
+    const side = sideOf(g, by), b = dec(g.b);
+    const ms = E.gen(b.slice(), side);
+    const m = ms.find(x=>sameP(x.p, a.p.map(Number)));
+    if(!m) return;
+    const man = Math.abs(b[m.p[0]])===1;
+    E.apply(b, m);
+    g.b = enc(b); g.last = m.p; g.cap = m.c; g.n++;
+    g.np = (m.c.length || man) ? 0 : g.np+1;
+    const opp = by==="host" ? "guest" : "host";
+    g.turn = opp;
+    const delay = 420 + m.p.length*180;
+    const oppMoves = E.gen(b.slice(), -side);
+    if(!oppMoves.length){
+      const none = count(b,-side)===0;
+      return finish(R, g, by, none ? R.nameOf(opp)+" taşsız kaldı." : R.nameOf(opp)+" hamle yapamıyor.", delay);
+    }
+    if(count(b,1)===1 && count(b,-1)===1) return finish(R, g, null, "İki tarafta da tek taş kaldı.", delay);
+    if(g.np>=50) return finish(R, g, null, "25'er hamledir taş alınmadı.", delay);
+    R.setState(g);
+  },
+  render(R, el){
+    const g=R.state; if(!g) return;
+    const mySide=sideOf(g, R.role), flip = mySide===-1;
+    const myTurn = g.turn===R.role && !g.over && !R.ended;
+    const b=dec(g.b);
+    const legal = myTurn ? E.gen(b.slice(), mySide) : [];
+    if(sentKey!==null && sentKey!==g.n) sentKey=null;
+    if(!myTurn || sentKey!==null){ if(!myTurn) sel=[]; }
+    const key = [g.n, g.over, sel.join("."), myTurn, R.ended?1:0, sentKey].join("|");
+    if(key===lastKey && el.firstChild) return;
+    lastKey=key;
+    el.innerHTML="";
+    const root=document.createElement("div"); root.className="dm"+(g.over?" over":""); el.appendChild(root);
+
+    // turn banner
+    const t=document.createElement("div");
+    const myCol = mySide===1 ? "w" : "b";
+    t.className="turn "+(myTurn ? "me" : "them");
+    const tc = document.createElement("span"); tc.className="mini-pc "+(g.turn===g.white ? "w" : "b");
+    t.append(tc, document.createTextNode(g.over ? "Oyun bitti" : myTurn ? (legal.length && legal[0].c.length ? "Sıra sende · taş almak zorunlu!" : "Sıra sende") : "Sıra "+R.loc(R.oppName)));
+    root.appendChild(t);
+
+    // score
+    const sc=document.createElement("div"); sc.className="score";
+    const mk=(role)=>{ const d=document.createElement("div"); d.className="sp "+role+(g.turn===role && !g.over ? " now":"");
+      const p=document.createElement("span"); p.className="mini-pc "+(role===g.white?"w":"b");
+      const n=document.createElement("span"); n.className="nm"; n.textContent=R.nameOf(role);
+      const s=document.createElement("b"); s.textContent=g.score[role]; d.append(p,n,s); return d; };
+    const dash=document.createElement("span"); dash.className="dash"; dash.textContent="–";
+    sc.append(mk("host"), dash, mk("guest")); root.appendChild(sc);
+
+    // captured trays (opponent on top)
+    const tray=(side, label)=>{ const d=document.createElement("div"); d.className="capt-row";
+      const lost = 16-count(b, side);
+      const l=document.createElement("span"); l.className="lab"; l.textContent=label+(lost?"":" —"); d.appendChild(l);
+      for(let i=0;i<lost;i++){ const p=document.createElement("span"); p.className="mini-pc "+(side===1?"w":"b"); d.appendChild(p); }
+      return d; };
+    root.appendChild(tray(mySide, R.gen(R.oppName)+" aldığı:"));
+
+    // partial selection preview
+    const cand = sel.length ? legal.filter(m=>sel.every((x,i)=>m.p[i]===x)) : [];
+    const disp = b.slice(); const taken=new Set();
+    if(sel.length>1 && cand.length){ const m=cand[0]; const v=disp[sel[0]]; disp[sel[0]]=0; disp[sel[sel.length-1]]=v; for(let i=0;i<sel.length-1;i++) taken.add(m.c[i]); }
+    const movable = new Set(legal.map(m=>m.p[0]));
+    const targets = new Map();
+    if(sel.length && sentKey===null) for(const m of cand){ const n=m.p[sel.length]; if(n!=null) targets.set(n, m.c.length>0); }
+    const lastSet = new Set(g.last||[]);
+
+    const frame=document.createElement("div"); frame.className="frame";
+    const bd=document.createElement("div"); bd.className="board"; frame.appendChild(bd);
+    const pcEls={};
+    for(let v=0; v<64; v++){
+      const s = flip ? 63-v : v; const r=s>>3, c=s&7;
+      const q=document.createElement("div"); q.className="sq"+(((r+c)&1)?" alt":"");
+      if(lastSet.has(s) && !sel.length) q.classList.add(s===g.last[0] || s===g.last[g.last.length-1] ? "last" : "path");
+      if(sel.length>1 && sel.slice(0,-1).includes(s)) q.classList.add("path");
+      const pv = (sel.length>1 && taken.has(s)) ? b[s] : disp[s];
+      if(pv){
+        const p=document.createElement("div"); p.className="pc "+(pv>0?"w":"b")+(Math.abs(pv)===2?" k":"");
+        if(Math.abs(pv)===2){ const k=document.createElement("span"); k.textContent="👑"; p.appendChild(k); }
+        if(taken.has(s)) p.classList.add("taken");
+        if(myTurn && sentKey===null && sel.length<=1 && movable.has(s)) p.classList.add("mv");
+        if(sel.length && s===sel[sel.length-1]) p.classList.add("sel");
+        if(g.over && R.ended && R.ended.winner && pv*sideOf(g, R.ended.winner)<0) p.classList.add("lose");
+        q.appendChild(p); pcEls[s]=p;
+      }
+      if(targets.has(s)){ q.classList.add("tgt"); if(targets.get(s)) q.classList.add("capt"); }
+      q.onclick=()=>tap(R, s, legal, movable, targets);
+      bd.appendChild(q);
+    }
+    root.appendChild(frame);
+    root.appendChild(tray(-mySide, "Senin aldığın:"));
+
+    // info line
+    const info=document.createElement("div"); info.className="info";
+    if(myTurn && legal.length && legal[0].c.length){
+      const n=legal[0].c.length;
+      info.innerHTML = sel.length>1 ? "Devam et: <b>"+(n-sel.length+1)+"</b> taş daha" : "En çok taş alan yol zorunlu: <b>"+n+"</b> taş";
+    } else if(myTurn) info.textContent = sel.length ? "Yeşil noktalardan birine dokun" : "Oynatmak istediğin taşa dokun";
+    else if(!g.over) info.textContent = R.vsBot ? "🤖 Robot düşünüyor…" : R.oppName+" düşünüyor…";
+    root.appendChild(info);
+    if(sel.length>1 && myTurn && sentKey===null){
+      const bt=document.createElement("div"); bt.className="btns";
+      const u=document.createElement("button"); u.className="btn sec small"; u.style.width="100%"; u.textContent="↺ Baştan seç";
+      u.onclick=()=>{ sel=[]; R.render(); }; bt.appendChild(u); root.appendChild(bt);
+    }
+
+    // animate last move (once)
+    if(animN!==g.n){
+      const first = animN===-1; animN=g.n;
+      if(!first && g.last && g.last.length>1 && !sel.length){
+        const to=g.last[g.last.length-1], pe=pcEls[to];
+        const cell = bd.firstChild ? bd.firstChild.getBoundingClientRect().width : 44;
+        const pos = s=>{ const r=s>>3, c=s&7; return flip ? [7-r, 7-c] : [r, c]; };
+        const [tr, tcc] = pos(to);
+        if(pe && pe.animate){
+          const kf = g.last.map(s=>{ const [r,c]=pos(s); return { transform:"translate("+((c-tcc)*cell)+"px,"+((r-tr)*cell)+"px)" }; });
+          kf[kf.length-1].transform="translate(0,0)";
+          pe.style.zIndex=5;
+          pe.animate(kf, { duration: 230*(kf.length-1)+80, easing:"ease-in-out" });
+        }
+        // captured pieces fade out
+        (g.cap||[]).forEach((s,i)=>{
+          const q=bd.children[flip?63-s:s]; if(!q) return;
+          const p=document.createElement("div"); // captured colour = player now to move
+          p.className="pc gone "+(sideOf(g,g.turn)===1?"w":"b");
+          p.style.animationDelay=(230*(i+1)-60)+"ms"; p.style.animationFillMode="both";
+          q.appendChild(p);
+          setTimeout(()=>p.remove(), 230*(i+1)+700);
+        });
+      }
+    }
+  }
+});
+
+function tap(R, s, legal, movable, targets){
+  const g=R.state; if(!g || g.over || g.turn!==R.role || sentKey!==null) return;
+  if(targets.has(s)){
+    sel=sel.concat([s]);
+    const done = legal.find(m=>sameP(m.p, sel));
+    if(done){ sentKey=g.n; R.act({ p: sel.slice() }); }
+    R.render(); return;
+  }
+  if(sel.length<=1 && movable.has(s)){ sel = sel[0]===s ? [] : [s]; R.render(); return; }
+  if(sel.length<=1){
+    if(sel.length===0 && legal.length && legal[0].c.length && dec(g.b)[s]*sideOf(g,R.role)>0) R.toast("Taş almak zorunlu! Parlayan taşlardan biriyle oyna.");
+    else if(sel.length===0 && dec(g.b)[s]*sideOf(g,R.role)>0) R.toast("Bu taş şu an oynayamaz");
+    sel=[]; R.render();
+  }
+}
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Satranç</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.ch{user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.ch .bar{display:flex;align-items:center;gap:8px;padding:6px 4px;min-height:40px}
+.ch .bar .nm{font-weight:800;font-size:15px;max-width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ch .bar .nm.host{color:var(--p1)} .ch .bar .nm.guest{color:var(--p2)}
+.ch .bar .sc{font-size:12px;color:var(--mute);font-weight:700;background:#0003;border:1px solid var(--line);border-radius:999px;padding:1px 7px}
+.ch .caps{flex:1;display:flex;flex-wrap:wrap;align-items:center;min-width:0;font-size:16px;line-height:1;color:var(--mute)}
+.ch .caps span{margin-right:-3px}
+.ch .caps .adv{margin-left:7px;font-size:12px;font-weight:800;color:var(--ok)}
+.ch .clock{font-variant-numeric:tabular-nums;font-weight:800;font-size:17px;padding:5px 10px;border-radius:10px;background:#0004;border:1px solid var(--line);color:var(--mute);min-width:66px;text-align:center}
+.ch .clock.run{background:var(--text);color:#1a0f1f;border-color:transparent}
+.ch .clock.low.run{background:#ff4d6d;color:#fff;animation:pulse 1s infinite}
+.ch .frame{padding:6px;border-radius:14px;background:linear-gradient(160deg,#4a3d8c,#2f2766 60%,#241d52);box-shadow:0 14px 34px #0008, inset 0 2px 0 #ffffff22}
+.ch .board{display:grid;grid-template-columns:repeat(8,1fr);border-radius:8px;overflow:hidden;position:relative}
+.ch .sq{position:relative;aspect-ratio:1;background:#ebe4f7;display:flex;align-items:center;justify-content:center}
+.ch .sq.d{background:#9b8ad0}
+.ch .sq.last::before{content:"";position:absolute;inset:0;background:#ffd16670}
+.ch .sq.chk::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,#ff2d55 0,#ff2d55cc 35%,#ff2d5500 75%)}
+.ch .sq.sel::before{content:"";position:absolute;inset:0;background:#4fd1a588}
+.ch .sq .co{position:absolute;font-size:9px;font-weight:800;opacity:.75;pointer-events:none}
+.ch .sq .co.f{right:2px;bottom:0} .ch .sq .co.r{left:2px;top:1px}
+.ch .sq .co{color:#9b8ad0} .ch .sq.d .co{color:#ebe4f7}
+.ch .pc{position:relative;z-index:2;font-size:min(9.6vw,42px);line-height:1;font-family:"DejaVu Sans","Noto Sans Symbols 2","Segoe UI Symbol",sans-serif;pointer-events:none;transition:transform .12s}
+.ch .pc.w{color:#fffaf0;text-shadow:0 0 1px #2a2340,0 0 1px #2a2340,1px 1px 0 #2a2340,-1px -1px 0 #2a2340,1px -1px 0 #2a2340,-1px 1px 0 #2a2340,0 3px 4px #0006}
+.ch .pc.b{color:#231c38;text-shadow:0 0 1px #fff8,1px 1px 0 #ffffff55,-1px -1px 0 #ffffff40,0 3px 4px #0005}
+.ch .sq.sel .pc{transform:scale(1.12) translateY(-2px)}
+.ch .sq.tg::after{content:"";position:absolute;width:30%;height:30%;border-radius:50%;background:#2a234066;z-index:3}
+.ch .sq.tg.cp::after{width:88%;height:88%;background:none;border:4px solid #2a234066;box-sizing:border-box}
+.ch .sq.tg{cursor:pointer}
+.ch .status{min-height:22px;text-align:center;font-size:14px;color:var(--mute);margin:6px 0 2px}
+.ch .status b{color:#ff6f91}
+.ch .acts{display:flex;gap:8px;margin-top:8px}
+.ch .acts .btn{margin:0;flex:1;padding:11px 6px;font-size:14px}
+.ch .offer{display:flex;align-items:center;gap:8px;margin-top:8px;padding:10px 12px;border-radius:14px;background:var(--card2);border:1px solid var(--warn);font-size:14px;font-weight:700}
+.ch .offer span{flex:1}
+.ch .offer .btn{margin:0;width:auto;padding:8px 12px;font-size:14px}
+.ch .moves{margin-top:10px;max-height:96px;overflow-y:auto;background:#0003;border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:14px;line-height:1.7;font-variant-numeric:tabular-nums}
+.ch .moves i{display:inline-block;color:var(--mute);font-style:normal;margin-right:3px}
+.ch .moves span{margin-right:8px;padding:1px 3px;border-radius:5px;white-space:nowrap;display:inline-block;line-height:1.35}
+.ch .moves span.cur{background:#ffd16633;color:var(--warn)}
+.ch .moves .none{color:var(--mute)}
+.promo{position:fixed;inset:0;z-index:22;background:#0008;backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:20px}
+.promo .card{width:100%;max-width:340px;text-align:center}
+.promo .opts{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
+.promo .opts div{background:#ebe4f7;border-radius:12px;aspect-ratio:1;display:flex;align-items:center;justify-content:center;flex-direction:column;cursor:pointer;font-size:40px}
+.promo .opts div small{font-size:11px;color:#2a2340;font-weight:700;margin-top:-2px}
+.promo .opts div:active{transform:scale(.94)}
+.promo .pc{font-size:40px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+/* ================= ENGINE (main thread + Web Worker) =================
+   10x12 mailbox. 64-index i: row 0 = rank 8, col 0 = file a.  sq120 = 21 + row*10 + col.
+   pieces: 1 P, 2 N, 3 B, 4 R, 5 Q, 6 K; white > 0, black < 0, 7 = off board. */
+function ChessEngine(){
+  const OFF=7, b=new Int8Array(120), ks=[0,0], stack=[];
+  let side=1, cr=0, ep=0, hm=0;
+  const NO=[-21,-19,-12,-8,8,12,19,21], KO=[-11,-10,-9,-1,1,9,10,11], BO=[-11,-9,9,11], RO=[-10,-1,1,10];
+  const to120=i=>21+(i>>3)*10+(i&7), to64=s=>((s-21)/10|0)*8+(s-21)%10;
+  const CRM=new Int8Array(120).fill(15); CRM[95]=12; CRM[98]=14; CRM[91]=13; CRM[25]=3; CRM[28]=11; CRM[21]=7;
+  const VAL=[0,100,320,330,500,900,20000];
+  const T=[[],
+   [0,0,0,0,0,0,0,0,50,50,50,50,50,50,50,50,10,10,20,30,30,20,10,10,5,5,10,25,25,10,5,5,0,0,0,20,20,0,0,0,5,-5,-10,0,0,-10,-5,5,5,10,10,-20,-20,10,10,5,0,0,0,0,0,0,0,0],
+   [-50,-40,-30,-30,-30,-30,-40,-50,-40,-20,0,0,0,0,-20,-40,-30,0,10,15,15,10,0,-30,-30,5,15,20,20,15,5,-30,-30,0,15,20,20,15,0,-30,-30,5,10,15,15,10,5,-30,-40,-20,0,5,5,0,-20,-40,-50,-40,-30,-30,-30,-30,-40,-50],
+   [-20,-10,-10,-10,-10,-10,-10,-20,-10,0,0,0,0,0,0,-10,-10,0,5,10,10,5,0,-10,-10,5,5,10,10,5,5,-10,-10,0,10,10,10,10,0,-10,-10,10,10,10,10,10,10,-10,-10,5,0,0,0,0,5,-10,-20,-10,-10,-10,-10,-10,-10,-20],
+   [0,0,0,0,0,0,0,0,5,10,10,10,10,10,10,5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,-5,0,0,0,0,0,0,-5,0,0,0,5,5,0,0,0],
+   [-20,-10,-10,-5,-5,-10,-10,-20,-10,0,0,0,0,0,0,-10,-10,0,5,5,5,5,0,-10,-5,0,5,5,5,5,0,-5,0,0,5,5,5,5,0,-5,-10,5,5,5,5,5,0,-10,-10,0,5,0,0,0,0,-10,-20,-10,-10,-5,-5,-10,-10,-20],
+   [-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-30,-40,-40,-50,-50,-40,-40,-30,-20,-30,-30,-40,-40,-30,-30,-20,-10,-20,-20,-20,-20,-20,-20,-10,20,20,0,0,0,0,20,20,20,30,10,0,0,10,30,20],
+   [-50,-40,-30,-20,-20,-30,-40,-50,-30,-20,-10,0,0,-10,-20,-30,-30,-10,20,30,30,20,-10,-30,-30,-10,30,40,40,30,-10,-30,-30,-10,30,40,40,30,-10,-30,-30,-10,20,30,30,20,-10,-30,-30,-30,0,0,0,0,-30,-30,-50,-30,-30,-30,-30,-30,-30,-50]];
+  function load(st){
+    b.fill(OFF); stack.length=0;
+    for(let i=0;i<64;i++){ const ch=st.b[i]; let v=0;
+      if(ch!=="."){ const t=" pnbrqk".indexOf(ch.toLowerCase()); v = ch===ch.toLowerCase() ? -t : t; }
+      const s=to120(i); b[s]=v; if(v===6) ks[0]=s; else if(v===-6) ks[1]=s; }
+    side = st.side==="w" ? 1 : -1;
+    cr = (st.cr.includes("K")?1:0)|(st.cr.includes("Q")?2:0)|(st.cr.includes("k")?4:0)|(st.cr.includes("q")?8:0);
+    ep = st.ep>=0 ? to120(st.ep) : 0; hm = st.hm||0;
+  }
+  function exportSt(){
+    let s=""; for(let i=0;i<64;i++){ const v=b[to120(i)]; s += v===0 ? "." : (v>0 ? " PNBRQK"[v] : " pnbrqk"[-v]); }
+    const c=(cr&1?"K":"")+(cr&2?"Q":"")+(cr&4?"k":"")+(cr&8?"q":"");
+    return { b:s, side: side===1?"w":"b", cr:c, ep: ep ? to64(ep) : -1, hm };
+  }
+  function attacked(s, by){
+    if(by===1){ if(b[s+9]===1||b[s+11]===1) return true; } else { if(b[s-9]===-1||b[s-11]===-1) return true; }
+    for(const o of NO) if(b[s+o]===2*by) return true;
+    for(const o of KO) if(b[s+o]===6*by) return true;
+    for(const o of BO){ let t=s+o; while(b[t]===0) t+=o; if(b[t]===3*by||b[t]===5*by) return true; }
+    for(const o of RO){ let t=s+o; while(b[t]===0) t+=o; if(b[t]===4*by||b[t]===5*by) return true; }
+    return false;
+  }
+  function gen(out, caps){
+    const add=(f,t,pr,fl)=>out.push(f|(t<<7)|(pr<<14)|(fl<<17));
+    for(let s=21;s<99;s++){
+      const p=b[s]; if(p===OFF||p===0||(p>0)!==(side>0)) continue;
+      const t=p*side;
+      if(t===1){
+        const d=side===1?-10:10, row=(s-21)/10|0, pRow=side===1?1:6, sRow=side===1?6:1, f1=s+d;
+        if(b[f1]===0){
+          if(row===pRow){ add(s,f1,5,0); add(s,f1,4,0); add(s,f1,3,0); add(s,f1,2,0); }
+          else if(!caps){ add(s,f1,0,0); if(row===sRow && b[f1+d]===0) add(s,f1+d,0,4); }
+        }
+        for(const c of [d-1,d+1]){ const tt=s+c, v=b[tt];
+          if(v!==OFF && v!==0 && v*side<0){ if(row===pRow){ add(s,tt,5,0); add(s,tt,4,0); add(s,tt,3,0); add(s,tt,2,0); } else add(s,tt,0,0); }
+          else if(ep && tt===ep) add(s,tt,0,1); }
+      } else if(t===2 || t===6){
+        for(const o of (t===2?NO:KO)){ const tt=s+o, v=b[tt]; if(v===OFF) continue; if(v===0){ if(!caps) add(s,tt,0,0); } else if(v*side<0) add(s,tt,0,0); }
+        if(t===6 && !caps){
+          if(side===1 && s===95){
+            if((cr&1) && b[96]===0 && b[97]===0 && b[98]===4 && !attacked(95,-1) && !attacked(96,-1) && !attacked(97,-1)) add(95,97,0,2);
+            if((cr&2) && b[94]===0 && b[93]===0 && b[92]===0 && b[91]===4 && !attacked(95,-1) && !attacked(94,-1) && !attacked(93,-1)) add(95,93,0,2);
+          } else if(side===-1 && s===25){
+            if((cr&4) && b[26]===0 && b[27]===0 && b[28]===-4 && !attacked(25,1) && !attacked(26,1) && !attacked(27,1)) add(25,27,0,2);
+            if((cr&8) && b[24]===0 && b[23]===0 && b[22]===0 && b[21]===-4 && !attacked(25,1) && !attacked(24,1) && !attacked(23,1)) add(25,23,0,2);
+          }
+        }
+      } else {
+        const dirs = t===3 ? BO : t===4 ? RO : KO;
+        for(const o of dirs){ let tt=s+o;
+          for(;;){ const v=b[tt]; if(v===OFF) break; if(v===0){ if(!caps) add(s,tt,0,0); } else { if(v*side<0) add(s,tt,0,0); break; } tt+=o; } }
+      }
+    }
+    return out;
+  }
+  function make(m){
+    const f=m&127, t=(m>>7)&127, pr=(m>>14)&7, fl=m>>17, p=b[f], cap=b[t];
+    stack.push(m, cap, cr, ep, hm);
+    b[t]= pr ? pr*side : p; b[f]=0;
+    if(fl&1) b[t+(side===1?10:-10)]=0;
+    if(fl&2){ if(t>f){ b[f+1]=b[f+3]; b[f+3]=0; } else { b[f-1]=b[f-4]; b[f-4]=0; } }
+    if(p===6*side) ks[side===1?0:1]=t;
+    ep = (fl&4) ? f+(side===1?-10:10) : 0;
+    cr &= CRM[f] & CRM[t];
+    hm = (p*side===1 || cap) ? 0 : hm+1;
+    side=-side;
+  }
+  function unmake(){
+    const h=stack.pop(), e=stack.pop(), c0=stack.pop(), cap=stack.pop(), m=stack.pop();
+    side=-side;
+    const f=m&127, t=(m>>7)&127, pr=(m>>14)&7, fl=m>>17;
+    const p = pr ? side : b[t];
+    b[f]=p; b[t]=cap;
+    if(fl&1) b[t+(side===1?10:-10)]=-side;
+    if(fl&2){ if(t>f){ b[f+3]=b[f+1]; b[f+1]=0; } else { b[f-4]=b[f-1]; b[f-1]=0; } }
+    if(p===6*side) ks[side===1?0:1]=f;
+    cr=c0; ep=e; hm=h;
+  }
+  const illegal=()=>attacked(ks[side===1?1:0], side);   // after make: was the mover's king left in check?
+  function legal(){ const out=[]; for(const m of gen([],false)){ make(m); if(!illegal()) out.push(m); unmake(); } return out; }
+  const inCheck=()=>attacked(ks[side===1?0:1], -side);
+  function evaluate(){
+    let s=0, npm=0, q=0;
+    for(let x=21;x<99;x++){ const v=b[x]; if(v===0||v===OFF) continue; const t=v>0?v:-v; if(t>1&&t<6) npm+=VAL[t]; if(t===5) q++; }
+    const end = q===0 || npm<=2600;
+    for(let x=21;x<99;x++){ const v=b[x]; if(v===0||v===OFF) continue;
+      const i=to64(x);
+      if(v>0) s += VAL[v] + T[v===6&&end?7:v][i]; else s -= VAL[-v] + T[v===-6&&end?7:-v][i^56]; }
+    return side*s;
+  }
+  const STOP={}, MATE=100000;
+  let nodes=0, deadline=0, killers=[];
+  function score(m, ply){
+    const t=(m>>7)&127, pr=(m>>14)&7, v=b[t];
+    if(v) return 100000 + VAL[v>0?v:-v]*10 - VAL[(b[m&127]>0?b[m&127]:-b[m&127])]/10;
+    if(pr) return 90000+pr;
+    if((m>>17)&1) return 100000+990;
+    if(killers[ply]===m) return 80000;
+    return 0;
+  }
+  function order(ms, ply){ const sc=ms.map(m=>score(m,ply)); const idx=ms.map((_,i)=>i).sort((a,c)=>sc[c]-sc[a]); return idx.map(i=>ms[i]); }
+  function qs(alpha, beta, ply){
+    if((++nodes & 2047)===0 && Date.now()>deadline) throw STOP;
+    const stand=evaluate();
+    if(stand>=beta) return beta;
+    if(stand>alpha) alpha=stand;
+    if(ply>24) return alpha;
+    for(const m of order(gen([],true), ply)){
+      make(m); if(illegal()){ unmake(); continue; }
+      const v=-qs(-beta,-alpha,ply+1); unmake();
+      if(v>=beta) return beta; if(v>alpha) alpha=v;
+    }
+    return alpha;
+  }
+  function ab(depth, alpha, beta, ply){
+    const chk=inCheck();
+    if(chk && ply<16) depth++;
+    if(depth<=0) return qs(alpha, beta, ply);
+    if((++nodes & 2047)===0 && Date.now()>deadline) throw STOP;
+    let n=0;
+    for(const m of order(gen([],false), ply)){
+      make(m); if(illegal()){ unmake(); continue; }
+      n++;
+      const v=-ab(depth-1, -beta, -alpha, ply+1); unmake();
+      if(v>alpha){ alpha=v; if(v>=beta){ if(!b[(m>>7)&127]) killers[ply]=m; return beta; } }
+    }
+    if(!n) return chk ? -MATE+ply : 0;
+    return alpha;
+  }
+  function think(job){
+    load(job.st); killers=[];
+    let ms=legal(); if(!ms.length) return null;
+    const lvl=job.level;
+    const out=m=>({ f:to64(m&127), t:to64((m>>7)&127), p:(m>>14)&7 });
+    if(ms.length===1) return out(ms[0]);
+    if(lvl==="kolay" && Math.random()<.25) return out(ms[Math.floor(Math.random()*ms.length)]);
+    const maxD = lvl==="kolay" ? 1 : lvl==="orta" ? 3 : 6;
+    const noise = lvl==="kolay" ? 90 : lvl==="orta" ? 12 : 0;
+    deadline = Date.now() + (job.ms || (lvl==="zor" ? 900 : 500)); nodes=0;
+    ms=order(ms,0); let best=ms[0];
+    for(let d=1; d<=maxD; d++){
+      let a=-1e9, bm=null;
+      try{
+        for(const m of ms){
+          make(m);
+          let v=-ab(d-1, -1e9, bm ? -a+(noise?noise:0) : 1e9, 1);
+          unmake();
+          if(noise) v += (Math.random()*2-1)*noise;
+          if(!bm || v>a){ a=v; bm=m; }
+        }
+      }catch(e){ if(e===STOP){ while(stack.length) unmake(); break; } throw e; }
+      best=bm; ms=[bm].concat(ms.filter(m=>m!==bm));
+      if(a>MATE-100) break;
+    }
+    return out(best);
+  }
+  // ---- helpers for the game (SAN with Turkish letters) ----
+  const TR=["","","A","F","K","V","Ş"], FILES="abcdefgh";
+  const sqn=s=>FILES[(s-21)%10]+(8-((s-21)/10|0));
+  function san(m, L){
+    const f=m&127, t=(m>>7)&127, pr=(m>>14)&7, fl=m>>17, p=b[f]*side;
+    let s;
+    if(fl&2) s = t>f ? "O-O" : "O-O-O";
+    else {
+      const cap = b[t]!==0 || (fl&1);
+      if(p===1) s = (cap ? FILES[(f-21)%10]+"x" : "") + sqn(t) + (pr ? "="+TR[pr] : "");
+      else {
+        const oth=L.filter(x=>x!==m && ((x>>7)&127)===t && b[x&127]===b[f] && (x&127)!==f);
+        let d="";
+        if(oth.length){
+          const fc=(f-21)%10, fr=(f-21)/10|0;
+          if(!oth.some(x=>((x&127)-21)%10===fc)) d=FILES[fc];
+          else if(!oth.some(x=>(((x&127)-21)/10|0)===fr)) d=String(8-fr);
+          else d=FILES[fc]+(8-fr);
+        }
+        s = TR[p] + d + (cap?"x":"") + sqn(t);
+      }
+    }
+    make(m); if(inCheck()) s += legal().length ? "+" : "#"; unmake();
+    return s;
+  }
+  function find(L, f, t, p){ return L.find(m=>to64(m&127)===f && to64((m>>7)&127)===t && (((m>>14)&7)===p || (!p && ((m>>14)&7)===5))); }
+  const info=m=>({ f:to64(m&127), t:to64((m>>7)&127), p:(m>>14)&7, fl:m>>17 });
+  function material(){ const c={w:[0,0,0,0,0,0,0], b:[0,0,0,0,0,0,0]}; for(let x=21;x<99;x++){ const v=b[x]; if(v===0||v===OFF) continue; if(v>0) c.w[v]++; else c.b[-v]++; } return c; }
+  function insufficient(){
+    const minors=[]; for(let x=21;x<99;x++){ const v=b[x]; if(v===0||v===OFF) continue; const t=v>0?v:-v;
+      if(t===1||t===4||t===5) return false; if(t!==6) minors.push([t, ((x-21)%10 + ((x-21)/10|0))&1]); }
+    if(minors.length<=1) return true;
+    return minors.every(m=>m[0]===3) && minors.every(m=>m[1]===minors[0][1]);
+  }
+  return { load, exportSt, legal, make, unmake, inCheck, think, san, find, info, material, insufficient, evaluate,
+           kingSq:()=>to64(ks[side===1?0:1]), get side(){ return side; } };
+}
+const E = ChessEngine(); window.__chessE = E;
+
+/* ================= helpers ================= */
+const START="rnbqkbnrpppppppp................................PPPPPPPPRNBQKBNR";
+const GLY={k:"♚",q:"♛",r:"♜",b:"♝",n:"♞",p:"♟"};
+const PL=["","p","n","b","r","q","k"];
+const colorOf=(g, role)=> role===g.white ? "w" : "b";
+const st=(g)=>({ b:g.b, side:g.side, cr:g.cr, ep:g.ep, hm:g.hm });
+function hash(s){ let h=2166136261; for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,16777619); } return (h>>>0).toString(36); }
+function fmt(ms){ ms=Math.max(0,ms); const s=Math.ceil(ms/1000); if(ms<10000) return "0:"+String(Math.floor(ms/1000)).padStart(2,"0")+"."+Math.floor(ms%1000/100); return Math.floor(s/60)+":"+String(s%60).padStart(2,"0"); }
+function glyph(ch){ const sp=document.createElement("span"); const w=ch===ch.toUpperCase(); sp.className="pc "+(w?"w":"b"); sp.textContent=GLY[ch.toLowerCase()]+"︎"; return sp; }
+
+/* robot worker */
+let worker=null, workerBad=false, jobCb={}, jobId=0;
+function runEngine(job, cb){
+  if(!worker && !workerBad){
+    try{
+      const src="const E=("+ChessEngine.toString()+")();onmessage=e=>{let r=null;try{r=E.think(e.data.job);}catch(x){}postMessage({id:e.data.id,r});};";
+      worker=new Worker(URL.createObjectURL(new Blob([src],{type:"text/javascript"})));
+      worker.onmessage=e=>{ const f=jobCb[e.data.id]; delete jobCb[e.data.id]; f && f(e.data.r); };
+      worker.onerror=()=>{ workerBad=true; worker=null; };
+    }catch(e){ workerBad=true; worker=null; }
+  }
+  if(worker){ const id=++jobId; jobCb[id]=cb; worker.postMessage({id, job}); }
+  else { job.ms=60; setTimeout(()=>{ let r=null; try{ r=E.think(job); }catch(e){} cb(r); }, 0); }
+}
+let botBusy=null, botDone=null;
+
+/* local UI state */
+let sel=-1, promo=null, lastKey="", animN=-1, sentN=-1, RR=null, seenN=-1, seenAt=0;
+
+function scoreText(R, g){ return "Skor: " + R.nameOf("host") + " " + g.score.host + " – " + g.score.guest + " " + R.nameOf("guest"); }
+function finish(R, g, winner, text){
+  if(winner) g.score[winner]++; else { g.score.d=(g.score.d||0)+1; }
+  g.over=1; g.offer=null; R.setState(g);
+  setTimeout(()=>{ if(!R.ended) R.end({ winner, text: text+" "+scoreText(R, g) }); }, 650);
+}
+function onlyKing(g, col){ return ![...g.b].some(ch=>ch!=="." && ch.toLowerCase()!=="k" && ((ch===ch.toUpperCase())===(col==="w"))); }
+function timeout(R, g, loser){
+  const win = loser==="host" ? "guest" : "host";
+  g.clk[loser]=0;
+  if(onlyKing(g, colorOf(g, win))) return finish(R, g, null, R.gen(R.nameOf(loser))+" süresi bitti ama rakipte mat edecek taş yok.");
+  finish(R, g, win, R.gen(R.nameOf(loser))+" süresi bitti.");
+}
+function remaining(g, role){
+  if(!g.clk) return 0;
+  let v=g.clk[role];
+  if(!g.over && g.turn===role){
+    const base = (RR && RR.isHost) ? g.ts : (seenN===g.n ? seenAt : Date.now());
+    v -= Date.now()-base;
+  }
+  return v;
+}
+setInterval(()=>{
+  const R=RR; if(!R) return; const g=R.state; if(!g || !g.clk) return;
+  if(R.isHost && !g.over && !R.ended && g.clk[g.turn]-(Date.now()-g.ts)<=0){ timeout(R, JSON.parse(JSON.stringify(g)), g.turn); return; }
+  document.querySelectorAll(".ch .clock[data-r]").forEach(c=>{ const role=c.dataset.r, v=remaining(g, role);
+    c.textContent=fmt(v); c.classList.toggle("low", v<30000); c.classList.toggle("run", !g.over && g.turn===role); });
+}, 200);
+
+Room.mount({
+  id: "satranc",
+  title: "Satranç",
+  icon: "♟️",
+  tagline: "Klasik satranç: rok, geçerken alma, terfi, şah mat.",
+  rules: [
+    "Klasik satranç kuralları geçerli; ilk hamleyi beyaz yapar, her rövanşta renkler değişir.",
+    "Taşına dokun, gidebileceği kareler işaretlenir. Rok için şahı iki kare kaydır.",
+    "Son sıraya ulaşan piyon vezir, kale, fil ya da ata dönüşür; seçimi sen yaparsın.",
+    "Şah mat eden kazanır. Pat, üç kez aynı konum, 50 hamle kuralı ve yetersiz taş beraberliktir.",
+    "Süreli oyunda süresi biten kaybeder. Kısaltmalar: Ş şah, V vezir, K kale, F fil, A at."
+  ],
+  setup: [{ key:"time", label:"Süre (kişi başı)", choices:[[0,"Süresiz"],[10,"10 dk"],[5,"5 dk"]], def:0 }],
+  init(R){
+    RR=R;
+    const prev=R.state, t=R.settings.time||0;
+    return { b:START, side:"w", cr:"KQkq", ep:-1, hm:0, n:0, mv:"", last:null, chk:0, rep:[hash(START+"wKQkq-1")],
+             white:R.starter, turn:R.starter, over:0, offer:null,
+             clk: t ? { host:t*60000, guest:t*60000 } : null, ts: Date.now(),
+             score: prev && prev.score || { host:0, guest:0 } };
+  },
+  turnOf(g){ return g && !g.over ? g.turn : null; },
+  onRound(){ sel=-1; promo=null; lastKey=""; animN=-1; sentN=-1; botBusy=null; botDone=null; },
+  bot(R){
+    const g=R.state; if(!g || g.over) return null;
+    if(g.offer && g.offer!==R.role){
+      E.load(st(g)); const ev = E.evaluate() * (g.side===colorOf(g,R.role) ? 1 : -1);
+      return ev < -250 ? { accept:1 } : { decline:1 };
+    }
+    if(g.turn!==R.role) return null;
+    const key=g.n+":"+g.b;
+    if(botBusy===key || botDone===key) return null;
+    botBusy=key;
+    runEngine({ st: st(g), level: R.botLevel }, r=>{
+      if(botBusy===key) botBusy=null;
+      const cur=R.state;
+      if(!r || !cur || cur.over || R.ended || cur.turn!==R.role || cur.n+":"+cur.b!==key) return;
+      botDone=key; R.act({ f:r.f, t:r.t, p:r.p });
+    });
+    return null;
+  },
+  onAction(R, by, a){
+    RR=R;
+    const g=JSON.parse(JSON.stringify(R.state));
+    if(!g || g.over || !a) return;
+    const opp = by==="host" ? "guest" : "host";
+    if(a.resign) return finish(R, g, opp, R.nameOf(by)+" pes etti.");
+    if(a.offer){ if(g.offer || g.n<2) return; g.offer=by; return R.setState(g); }
+    if(a.accept){ if(g.offer!==opp) return; return finish(R, g, null, "Beraberlikte anlaşıldı."); }
+    if(a.decline){ if(g.offer!==opp) return; g.offer=null; g.declined=by; return R.setState(g); }
+    if(g.turn!==by) return;
+    const now=Date.now();
+    if(g.clk){ g.clk[by] -= now-g.ts; if(g.clk[by]<=0) return timeout(R, g, by); }
+    E.load(st(g));
+    const L=E.legal();
+    const m=E.find(L, a.f|0, a.t|0, a.p|0); if(m===undefined) return;
+    const s=E.san(m, L), inf=E.info(m);
+    E.make(m);
+    const ns=E.exportSt();
+    Object.assign(g, ns);
+    g.n++; g.mv = g.mv ? g.mv+" "+s : s; g.last=[inf.f, inf.t]; g.turn=opp; g.ts=now; g.offer=null; g.declined=null;
+    const L2=E.legal(), chk=E.inCheck(); g.chk = chk ? 1 : 0;
+    const key=hash(ns.b+ns.side+ns.cr+ns.ep);
+    if(ns.hm===0) g.rep=[]; g.rep.push(key);
+    if(!L2.length){
+      if(chk) return finish(R, g, by, "Şah mat!");
+      return finish(R, g, null, "Pat: "+R.nameOf(opp)+" hamle yapamıyor.");
+    }
+    if(E.insufficient()) return finish(R, g, null, "Mat edecek taş kalmadı.");
+    if(g.rep.filter(x=>x===key).length>=3) return finish(R, g, null, "Aynı konum üç kez tekrarlandı.");
+    if(ns.hm>=100) return finish(R, g, null, "50 hamledir piyon oynamadı, taş alınmadı.");
+    R.setState(g);
+  },
+  render(R, el){
+    RR=R;
+    const g=R.state; if(!g) return;
+    if(seenN!==g.n){ seenN=g.n; seenAt=Date.now(); }
+    const myC=colorOf(g, R.role), flip = myC==="b";
+    const myTurn = g.turn===R.role && !g.over && !R.ended;
+    if(!myTurn || sentN===g.n){ sel=-1; if(!myTurn) promo=null; }
+    const key=[g.n, g.over, sel, promo?promo.t:"", myTurn, R.ended?1:0, g.offer, g.declined, sentN===g.n].join("|");
+    if(key===lastKey && el.firstChild) return;
+    lastKey=key;
+    E.load(st(g));
+    const L = myTurn ? E.legal().map(E.info) : [];
+    const kingChk = g.chk ? E.kingSq() : -1;
+    el.innerHTML="";
+    const root=document.createElement("div"); root.className="ch"; el.appendChild(root);
+
+    const t=document.createElement("div"); t.className="turn "+(myTurn?"me":"them");
+    t.textContent = g.over ? "Oyun bitti" : myTurn ? (g.chk ? "Sıra sende · Şah çekildi!" : "Sıra sende ("+(myC==="w"?"beyaz":"siyah")+")") : "Sıra "+R.loc(R.oppName);
+    root.appendChild(t);
+
+    // captured pieces
+    const init={p:8,n:2,b:2,r:2,q:1}, cnt={w:{p:0,n:0,b:0,r:0,q:0}, b:{p:0,n:0,b:0,r:0,q:0}};
+    for(const ch of g.b){ if(ch==="."||ch.toLowerCase()==="k") continue; const c=ch===ch.toUpperCase()?"w":"b"; cnt[c][ch.toLowerCase()]++; }
+    const V={p:1,n:3,b:3,r:5,q:9};
+    const mat=c=>Object.keys(V).reduce((s,k)=>s+cnt[c][k]*V[k],0);
+    const bar=(role)=>{
+      const c=colorOf(g, role), oc=c==="w"?"b":"w";
+      const d=document.createElement("div"); d.className="bar";
+      const n=document.createElement("span"); n.className="nm "+role; n.textContent=(role===R.role?"Sen":R.nameOf(role));
+      const s=document.createElement("span"); s.className="sc"; s.textContent=g.score[role];
+      const cp=document.createElement("div"); cp.className="caps";
+      for(const k of ["q","r","b","n","p"]){ const lost=Math.max(0, init[k]-cnt[oc][k]); for(let i=0;i<lost;i++){ const x=glyph(oc==="w"?k.toUpperCase():k); x.className=""; x.textContent=GLY[k]+"︎"; x.style.color=oc==="w"?"#e9e3ff":"#8f86b8"; cp.appendChild(x); } }
+      const adv=mat(c)-mat(oc); if(adv>0){ const a=document.createElement("b"); a.className="adv"; a.textContent="+"+adv; cp.appendChild(a); }
+      d.append(n, s, cp);
+      if(g.clk){ const k=document.createElement("div"); k.className="clock"; k.dataset.r=role; const v=remaining(g, role); k.textContent=fmt(v);
+        if(!g.over && g.turn===role) k.classList.add("run"); if(v<30000) k.classList.add("low"); d.appendChild(k); }
+      return d;
+    };
+    root.appendChild(bar(R.other));
+
+    const targets=new Map();
+    if(sel>=0) for(const m of L) if(m.f===sel) targets.set(m.t, m);
+    const movable=new Set(L.map(m=>m.f));
+    const frame=document.createElement("div"); frame.className="frame";
+    const bd=document.createElement("div"); bd.className="board"; frame.appendChild(bd);
+    const cells={};
+    for(let v=0; v<64; v++){
+      const i = flip ? 63-v : v, r=i>>3, c=i&7;
+      const q=document.createElement("div"); q.className="sq"+(((r+c)&1)?" d":"");
+      if(g.last && (i===g.last[0]||i===g.last[1])) q.classList.add("last");
+      if(i===kingChk) q.classList.add("chk");
+      if(i===sel) q.classList.add("sel");
+      const ch=g.b[i];
+      if(ch!=="."){ q.appendChild(glyph(ch)); }
+      if(targets.has(i)){ q.classList.add("tg"); if(ch!=="." || targets.get(i).fl&1) q.classList.add("cp"); }
+      if(v%8===0){ const co=document.createElement("span"); co.className="co r"; co.textContent=8-r; q.appendChild(co); }
+      if(v>=56){ const co=document.createElement("span"); co.className="co f"; co.textContent="abcdefgh"[c]; q.appendChild(co); }
+      q.onclick=()=>tap(R, i, L, movable, targets);
+      bd.appendChild(q); cells[i]=q;
+    }
+    root.appendChild(frame);
+    root.appendChild(bar(R.role));
+
+    const stt=document.createElement("div"); stt.className="status";
+    if(!g.over){
+      if(g.chk) stt.innerHTML = "<b>Şah!</b> " + (myTurn ? "Şahını kurtar." : R.oppName+" şahını kurtarmalı.");
+      else if(myTurn) stt.textContent = sel>=0 ? "Gideceği kareye dokun" : "Oynatmak istediğin taşa dokun";
+      else stt.textContent = R.vsBot ? "🤖 Robot düşünüyor…" : R.oppName+" düşünüyor…";
+    }
+    root.appendChild(stt);
+
+    if(g.offer && !g.over){
+      const o=document.createElement("div"); o.className="offer";
+      const sp=document.createElement("span");
+      if(g.offer===R.role){ sp.textContent="🤝 Beraberlik teklif ettin, cevap bekleniyor…"; o.appendChild(sp); }
+      else { sp.textContent="🤝 "+R.oppName+" beraberlik teklif ediyor"; o.appendChild(sp);
+        const y=document.createElement("button"); y.className="btn"; y.textContent="Kabul"; y.onclick=()=>R.act({accept:1});
+        const n=document.createElement("button"); n.className="btn sec"; n.textContent="Hayır"; n.onclick=()=>R.act({decline:1});
+        o.append(y,n); }
+      root.appendChild(o);
+    } else if(g.declined && g.declined!==R.role && !g.over){
+      const o=document.createElement("div"); o.className="offer"; o.style.borderColor="var(--line)"; const sp=document.createElement("span"); sp.textContent=R.oppName+" beraberliği kabul etmedi."; o.appendChild(sp); root.appendChild(o);
+    }
+    if(!g.over && !R.ended){
+      const ac=document.createElement("div"); ac.className="acts";
+      const d=document.createElement("button"); d.className="btn sec"; d.textContent="🤝 Beraberlik"; d.disabled=!!g.offer || g.n<2;
+      d.onclick=()=>{ R.act({offer:1}); R.toast("Beraberlik teklif edildi"); };
+      const rs=document.createElement("button"); rs.className="btn sec"; rs.textContent="🏳️ Pes et";
+      rs.onclick=()=>{ if(confirm("Pes etmek istediğine emin misin?")) R.act({resign:1}); };
+      ac.append(d, rs); root.appendChild(ac);
+    }
+
+    // move list
+    const mvb=document.createElement("div"); mvb.className="moves";
+    const arr=g.mv ? g.mv.split(" ") : [];
+    if(!arr.length){ const n=document.createElement("span"); n.className="none"; n.textContent="Henüz hamle yok"; mvb.appendChild(n); }
+    arr.forEach((s,k)=>{ if(k%2===0){ const i=document.createElement("i"); i.textContent=(k/2+1)+"."; mvb.appendChild(i); }
+      const sp=document.createElement("span"); sp.textContent=s; if(k===arr.length-1) sp.className="cur"; mvb.appendChild(sp); });
+    root.appendChild(mvb);
+    mvb.scrollTop=mvb.scrollHeight; requestAnimationFrame(()=>{ mvb.scrollTop=mvb.scrollHeight; });
+
+    // promotion dialog
+    if(promo){
+      const ov=document.createElement("div"); ov.className="promo";
+      const c=document.createElement("div"); c.className="card pop"; const h=document.createElement("h2"); h.textContent="Piyon neye dönüşsün?"; c.appendChild(h);
+      const op=document.createElement("div"); op.className="opts";
+      [[5,"q","Vezir"],[4,"r","Kale"],[3,"b","Fil"],[2,"n","At"]].forEach(([p,ch,nm])=>{
+        const d=document.createElement("div"); d.appendChild(glyph(myC==="w"?ch.toUpperCase():ch));
+        const sm=document.createElement("small"); sm.textContent=nm; d.appendChild(sm);
+        d.onclick=()=>{ const m=promo; promo=null; sentN=g.n; R.act({ f:m.f, t:m.t, p }); R.render(); };
+        op.appendChild(d); });
+      c.appendChild(op);
+      const x=document.createElement("button"); x.className="btn ghost"; x.textContent="Vazgeç"; x.onclick=()=>{ promo=null; sel=-1; R.render(); }; c.appendChild(x);
+      ov.appendChild(c); root.appendChild(ov);
+    }
+
+    // animate last move
+    if(animN!==g.n){
+      const first=animN===-1; animN=g.n;
+      if(!first && g.last){
+        const q=cells[g.last[1]], pe=q && q.querySelector(".pc");
+        if(pe && pe.animate){
+          const cs=bd.firstChild.getBoundingClientRect().width;
+          const p=i=>{ const r=i>>3, c=i&7; return flip?[7-r,7-c]:[r,c]; };
+          const [fr,fc]=p(g.last[0]), [tr,tc]=p(g.last[1]);
+          pe.style.zIndex=6;
+          pe.animate([{ transform:"translate("+((fc-tc)*cs)+"px,"+((fr-tr)*cs)+"px)" }, { transform:"translate(0,0)" }], { duration:260, easing:"ease-out" });
+        }
+      }
+    }
+  }
+});
+
+function tap(R, i, L, movable, targets){
+  const g=R.state; if(!g || g.over || g.turn!==R.role || sentN===g.n || promo) return;
+  if(targets.has(i)){
+    const m=targets.get(i);
+    if(m.p){ promo={ f:m.f, t:m.t }; R.render(); return; }
+    sentN=g.n; sel=-1; R.act({ f:m.f, t:m.t, p:0 }); R.render(); return;
+  }
+  if(movable.has(i)){ sel = sel===i ? -1 : i; R.render(); return; }
+  if(sel>=0){ sel=-1; R.render(); }
+}
+})();
+</script>
+</body>
+</html>
