@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Yılan Merdiven</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.ym-score{display:flex;justify-content:center;align-items:center;gap:12px;margin:-4px 0 10px;font-weight:700;font-size:15px}
+.ym-score .h{font-size:12px;color:var(--mute);font-weight:600}
+.ym-board{width:100%;max-width:400px;margin:0 auto;border-radius:18px;overflow:hidden;border:1px solid var(--line);box-shadow:0 14px 40px #0007;background:#1c1730}
+.ym-board svg{width:100%;display:block;user-select:none}
+.ym-tok{transition:transform .15s ease-out}
+.ym-tok.slide{transition:transform .7s cubic-bezier(.45,.05,.35,1)}
+.ym-tok.hop .b{animation:ymhop .15s ease-out}
+@keyframes ymhop{50%{transform:translateY(-2.2px) scale(1.1)}}
+.ym-ctl{display:flex;align-items:center;gap:14px;margin-top:14px}
+.ym-die{width:74px;height:74px;flex:none;border-radius:18px;background:linear-gradient(145deg,#fff,#e9e3ff);box-shadow:0 8px 22px #0007, inset 0 -4px 0 #0002;
+  display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:11px;gap:2px;cursor:pointer}
+.ym-die i{border-radius:50%;width:12px;height:12px;margin:auto}
+.ym-die i.on{background:#2a2147;box-shadow:inset 0 2px 2px #0006}
+.ym-die.host{box-shadow:0 8px 22px #0007,0 0 0 3px var(--p1), inset 0 -4px 0 #0002}
+.ym-die.guest{box-shadow:0 8px 22px #0007,0 0 0 3px var(--p2), inset 0 -4px 0 #0002}
+.ym-die.roll{animation:ymroll .6s ease-out}
+@keyframes ymroll{0%{transform:rotate(0) scale(.9)}30%{transform:rotate(200deg) scale(1.12)}60%{transform:rotate(320deg) scale(.95)}100%{transform:rotate(360deg) scale(1)}}
+.ym-side{flex:1;min-width:0}.ym-side .btn{margin-top:0}
+.ym-msg{font-size:14px;color:var(--mute);margin-top:8px;min-height:20px;text-align:center}
+.ym-msg b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const LADDERS = { 1:38, 4:14, 9:31, 21:42, 28:84, 36:44, 51:67, 71:91, 80:100 };
+const SNAKES  = { 16:6, 47:26, 49:11, 56:53, 62:19, 64:60, 87:24, 93:73, 95:75, 98:78 };
+const JUMP = Object.assign({}, LADDERS, SNAKES);
+const OTH = r => r==="host" ? "guest" : "host";
+const clone = o => JSON.parse(JSON.stringify(o));
+const COL = { host:"#ff6f91", guest:"#5fb8ff" };
+function cell(n){ const row=Math.floor((n-1)/10), k=(n-1)%10, col=row%2===0 ? k : 9-k; return [col*10+5, (9-row)*10+5]; }
+function tokXY(n, role, both){
+  if(n<=0) return [role==="host" ? 6 : 14, 106];
+  const [x,y] = cell(n); if(!both) return [x,y];
+  return [x + (role==="host" ? -2.2 : 2.2), y + (role==="host" ? -1 : 1)];
+}
+function pushEv(g, e){ e.i = ++g.n; g.ev.push(e); if(g.ev.length>4) g.ev.shift(); }
+let botSeen = -1, botAt = 0;
+
+Room.mount({
+  id: "yilanmerdiven",
+  title: "Yılan Merdiven",
+  icon: "🐍",
+  tagline: "Merdivenle tırman, yılana dikkat et, 100'e ilk sen ulaş!",
+  rules: [
+    "Sırayla zar atarsınız, pulun zar kadar ilerler.",
+    "Merdivenin dibine gelen yukarı çıkar, yılanın başına gelen kuyruğuna kayar.",
+    "100. kareye ilk ulaşan kazanır.",
+    "\"Tam 100\" açıksa zar fazla gelirse o tur yerinde kalırsın."
+  ],
+  setup: [{ key:"exact", label:"Tam 100 gerekli", choices:[["evet","Evet"],["hayir","Hayır"]], def:"evet" }],
+  init(R){
+    return { pos:{host:0, guest:0}, turn:R.starter, n:0, ev:[], win:null, exact: R.settings.exact !== "hayir",
+      score: R.state && R.state.score || {host:0, guest:0} };
+  },
+  turnOf(g){ return g && !g.win ? g.turn : null; },
+  bot(R){
+    const g = R.state; if(!g || g.win || g.turn!==R.role) return null;
+    if(g.n !== botSeen){ botSeen = g.n; botAt = Date.now(); return null; }
+    const last = g.ev[g.ev.length-1];
+    const wait = last ? 900 + last.d*150 + (last.t!==last.m ? 700 : 0) : 500;
+    if(Date.now() - botAt < Math.min(wait, 2600)) return null;
+    return { t:"roll" };
+  },
+  onAction(R, by, a){
+    const g0 = R.state; if(!g0 || g0.win || g0.turn!==by || !a || a.t!=="roll") return;
+    const g = clone(g0);
+    const d = 1 + Math.floor(Math.random()*6), f = g.pos[by];
+    let m = f + d, over = false;
+    if(m > 100){ if(g.exact){ m = f; over = true; } else m = 100; }
+    const t = JUMP[m] || m;
+    g.pos[by] = t;
+    pushEv(g, { w:by, d, f, m, t, o: over ? 1 : 0 });
+    if(t === 100){
+      g.win = by; g.score[by]++; R.setState(g);
+      const n = g.n;
+      setTimeout(() => { if(R.state && R.state.n===n && !R.ended)
+        R.end({ winner: by, text: "Skor: "+R.nameOf("host")+" "+g.score.host+" – "+g.score.guest+" "+R.nameOf("guest") }); }, 1600 + d*150 + (t!==m ? 700 : 0));
+      return;
+    }
+    g.turn = OTH(by);
+    R.setState(g);
+  },
+  onRound(){ if(ui) ui.dirty = true; },
+  render(R, el){ draw(R, el); }
+});
+
+/* ---------- UI ---------- */
+let ui = null;
+const NS = "http://www.w3.org/2000/svg";
+function sv(tag, attrs, parent){ const e=document.createElementNS(NS, tag); for(const k in attrs) e.setAttribute(k, attrs[k]); if(parent) parent.appendChild(e); return e; }
+const PIPS = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const TILE = ["#3b2f6b","#2f3d6b","#46305e","#2e4a5e","#3d3566"];
+
+function drawLadder(layer, a, b){
+  const [x1,y1] = cell(a), [x2,y2] = cell(b);
+  const dx=x2-x1, dy=y2-y1, L=Math.hypot(dx,dy), nx=-dy/L*2.3, ny=dx/L*2.3;
+  const g = sv("g", { opacity:.95 }, layer);
+  const rail = (s, c, w) => sv("line", { x1:x1+nx*s, y1:y1+ny*s, x2:x2+nx*s, y2:y2+ny*s, stroke:c, "stroke-width":w, "stroke-linecap":"round" }, g);
+  const steps = Math.max(2, Math.round(L/4));
+  for(let i=1;i<steps;i++){ const t=i/steps, cx=x1+dx*t, cy=y1+dy*t;
+    sv("line", { x1:cx-nx, y1:cy-ny, x2:cx+nx, y2:cy+ny, stroke:"#c98a3e", "stroke-width":1.1, "stroke-linecap":"round" }, g); }
+  rail(1,"#7a4a1e",1.6); rail(-1,"#7a4a1e",1.6); rail(1,"#f0b45e",1); rail(-1,"#f0b45e",1);
+}
+function drawSnake(layer, head, tail, hue){
+  const [x1,y1] = cell(head), [x2,y2] = cell(tail);
+  const dx=x2-x1, dy=y2-y1, L=Math.hypot(dx,dy), nx=-dy/L, ny=dx/L;
+  const waves = Math.max(1, Math.round(L/16)), amp = Math.min(3.2, 1.2+L/25), N = 40;
+  const pts = []; for(let i=0;i<=N;i++){ const t=i/N, w=Math.sin(t*Math.PI*2*waves)*amp*Math.sin(Math.min(1,t*3)*Math.PI/2);
+    pts.push([x1+dx*t+nx*w, y1+dy*t+ny*w]); }
+  const body = `hsl(${hue} 70% 55%)`, dark = `hsl(${hue} 70% 28%)`, light = `hsl(${hue} 85% 75%)`;
+  const g = sv("g", {}, layer);
+  for(const [c, extra] of [[dark, .8], [body, 0]]) for(let i=0;i<N;i++){
+    const w = (2.7 - 1.9*i/N) + extra;
+    sv("line", { x1:pts[i][0], y1:pts[i][1], x2:pts[i+1][0], y2:pts[i+1][1], stroke:c, "stroke-width":w, "stroke-linecap":"round" }, g);
+  }
+  for(let i=4;i<N-4;i+=4) sv("circle", { cx:pts[i][0], cy:pts[i][1], r:.55*(1-i/N)+.25, fill:light, opacity:.8 }, g);
+  const ang = Math.atan2(pts[0][1]-pts[2][1], pts[0][0]-pts[2][0])*180/Math.PI;
+  const h = sv("g", { transform:`translate(${x1} ${y1}) rotate(${ang})` }, g);
+  sv("path", { d:"M2.6 0 L4.4 -.6 M2.6 0 L4.4 .6", stroke:"#ff3b5c", "stroke-width":.35, fill:"none", "stroke-linecap":"round" }, h);
+  sv("ellipse", { cx:0, cy:0, rx:3, ry:2.4, fill:body, stroke:dark, "stroke-width":.7 }, h);
+  for(const s of [-1,1]){ sv("circle", { cx:.9, cy:s*1, r:.8, fill:"#fff" }, h); sv("circle", { cx:1.15, cy:s*1, r:.4, fill:"#111" }, h); }
+}
+function build(R, el){
+  el.innerHTML = "";
+  const root = document.createElement("div"); el.appendChild(root);
+  const turn = document.createElement("div"); turn.className = "turn them"; root.appendChild(turn);
+  const score = document.createElement("div"); score.className = "ym-score"; root.appendChild(score);
+  const box = document.createElement("div"); box.className = "ym-board"; root.appendChild(box);
+  const svg = sv("svg", { viewBox:"0 0 100 112" }, box);
+  const defs = sv("defs", {}, svg);
+  for(const role of ["host","guest"]){
+    const gr = sv("radialGradient", { id:"ymg-"+role, cx:"35%", cy:"30%", r:"75%" }, defs);
+    sv("stop", { offset:"0%", "stop-color":"#fff" }, gr); sv("stop", { offset:"40%", "stop-color":COL[role] }, gr);
+    sv("stop", { offset:"100%", "stop-color": role==="host" ? "#a8204a" : "#1f5f9e" }, gr);
+  }
+  for(let n=1;n<=100;n++){
+    const [x,y] = cell(n);
+    sv("rect", { x:x-5, y:y-5, width:10, height:10, fill: n===100 ? "#6b4a1e" : TILE[(n*7 + Math.floor((n-1)/10))%5] }, svg);
+    const t = sv("text", { x:x-4.1, y:y-2.2, "font-size":2.7, fill:"#ffffff70", "font-weight":700, "font-family":"system-ui,sans-serif" }, svg); t.textContent = n;
+  }
+  sv("text", { x:cell(100)[0]+2, y:cell(100)[1]+3.6, "font-size":4.2, "text-anchor":"middle" }, svg).textContent = "🏆";
+  sv("rect", { x:0, y:100, width:100, height:12, fill:"#15112a" }, svg);
+  const st = sv("text", { x:22, y:107.4, "font-size":3.4, fill:"#a59cc8", "font-family":"system-ui,sans-serif" }, svg); st.textContent = "← Başlangıç";
+  const layer = sv("g", {}, svg);
+  for(const a in LADDERS) drawLadder(layer, +a, LADDERS[a]);
+  const hues = [130, 95, 20, 280, 165, 45, 330, 200, 60, 0]; let k = 0;
+  for(const h in SNAKES) drawSnake(layer, +h, SNAKES[h], hues[k++ % hues.length]);
+  const toks = {};
+  for(const role of ["host","guest"]){
+    const g = sv("g", { class:"ym-tok" }, svg); const b = sv("g", { class:"b" }, g);
+    sv("ellipse", { cx:0, cy:2.3, rx:3, ry:1.1, fill:"#0007" }, b);
+    sv("circle", { cx:0, cy:0, r:3, fill:`url(#ymg-${role})`, stroke:"#fff", "stroke-width":.6 }, b);
+    const t = sv("text", { x:0, y:1.1, "font-size":3, "text-anchor":"middle", fill:"#fff", "font-weight":800, "font-family":"system-ui,sans-serif" }, b);
+    t.textContent = (R.nameOf(role)||"?").slice(0,1).toLocaleUpperCase("tr");
+    toks[role] = g;
+  }
+  svg.appendChild(toks[R.role]);   // my token on top
+  const ctl = document.createElement("div"); ctl.className = "ym-ctl"; root.appendChild(ctl);
+  const die = document.createElement("div"); die.className = "ym-die"; for(let i=0;i<9;i++) die.appendChild(document.createElement("i")); ctl.appendChild(die);
+  const side = document.createElement("div"); side.className = "ym-side"; ctl.appendChild(side);
+  const btn = document.createElement("button"); btn.className = "btn"; btn.textContent = "🎲 Zar at"; side.appendChild(btn);
+  const msg = document.createElement("div"); msg.className = "ym-msg"; side.appendChild(msg);
+  btn.onclick = tapRoll; die.onclick = tapRoll;
+  ui = { el, root, turn, score, toks, die, btn, msg, R, shown:null, lastEv:-1, q:[], busy:false, dirty:false, round:R.round, note:"", sent:0 };
+}
+function setFace(n, role){
+  [...ui.die.children].forEach((e,i) => e.className = n && PIPS[n].includes(i) ? "on" : "");
+  ui.die.classList.toggle("host", role==="host"); ui.die.classList.toggle("guest", role==="guest");
+}
+function place(role, n, cls){
+  const s = ui.shown; s[role] = n;
+  for(const r of ["host","guest"]){
+    const both = s.host === s.guest && s.host > 0;
+    const [x,y] = tokXY(s[r], r, both); const e = ui.toks[r];
+    if(r===role) e.classList.toggle("slide", cls==="slide");
+    e.style.transform = `translate(${x}px,${y}px)`;
+  }
+}
+function snap(g){ ui.shown = { host:g.pos.host, guest:g.pos.guest }; place("host", g.pos.host); place("guest", g.pos.guest); }
+function tapRoll(){
+  const R = ui.R, g = R.state; if(!g || ui.busy || g.win) return;
+  if(g.turn!==R.role){ R.toast("Sıra "+R.loc(R.oppName)); return; }
+  if(Date.now()-ui.sent < 700) return;
+  ui.sent = Date.now(); R.act({ t:"roll" });
+}
+async function runQueue(){
+  if(ui.busy) return; ui.busy = true; refresh();
+  const my = ui;
+  while(my.q.length && ui===my){
+    const e = my.q.shift(), R = my.R, me = e.w===R.role, who = R.nameOf(e.w);
+    my.die.classList.remove("roll"); void my.die.offsetWidth; my.die.classList.add("roll");
+    for(let k=0;k<7;k++){ setFace(1+Math.floor(Math.random()*6), e.w); await sleep(75); }
+    setFace(e.d, e.w);
+    my.note = me ? `<b>${e.d}</b> attın` : `<b>${who}</b> ${e.d} attı`; refresh(); await sleep(250);
+    if(e.o){ my.note = (me ? "" : `<b>${who}</b>: `) + `Tam 100 gerek, ${100-e.f} lazım`; refresh(); await sleep(700); continue; }
+    const tok = my.toks[e.w];
+    for(let n=e.f+1; n<=e.m; n++){ place(e.w, n); tok.classList.remove("hop"); void tok.getBBox(); tok.classList.add("hop"); await sleep(160); }
+    if(e.t !== e.m){
+      await sleep(150);
+      const up = e.t > e.m;
+      my.note = up ? (me ? "🪜 Merdivenden çıktın!" : `🪜 <b>${who}</b> merdivenden çıktı`) : (me ? "🐍 Yılan seni yuttu!" : `🐍 <b>${who}</b> yılana yakalandı`);
+      refresh(); R.buzz && me && R.buzz(up ? 30 : [70,40,70]);
+      place(e.w, e.t, "slide"); await sleep(750);
+    }
+    my.shown[e.w] = e.t;
+  }
+  if(ui===my){ my.busy = false; const g = my.R.state; if(g) snap(g); refresh(); }
+}
+function refresh(){
+  const R = ui.R, g = R.state; if(!g) return;
+  const mine = g.turn===R.role && !g.win, idle = !ui.busy;
+  ui.turn.className = "turn " + (mine && !g.win ? "me" : "them");
+  ui.turn.textContent = g.win ? (g.win===R.role ? "Kazandın! 🏆" : R.nameOf(g.win)+" kazandı") : mine ? "Sıra sende: zar at" : "Sıra " + R.loc(R.oppName);
+  ui.score.innerHTML = "";
+  const mk = (cls, txt) => { const s=document.createElement("span"); s.className=cls; s.textContent=txt; return s; };
+  const sp = ui.shown || g.pos;
+  ui.score.append(mk("h", "📍"+(sp.host||"–")), mk("who host", R.nameOf("host")+" "+g.score.host), document.createTextNode("–"),
+    mk("who guest", g.score.guest+" "+R.nameOf("guest")), mk("h", "📍"+(sp.guest||"–")));
+  ui.btn.disabled = !(mine && idle);
+  let m = ui.note;
+  if(idle && mine && !m) m = "Zarı atmak için dokun";
+  ui.msg.innerHTML = m || "&nbsp;";
+}
+function draw(R, el){
+  const g = R.state; if(!g) return;
+  if(!ui || ui.el!==el || !el.contains(ui.root) || ui.dirty || ui.round!==R.round) build(R, el);
+  ui.R = R;
+  if(ui.shown === null){ snap(g); ui.lastEv = g.n; const l = g.ev[g.ev.length-1]; setFace(l ? l.d : 0, l ? l.w : null); }
+  else { for(const e of g.ev) if(e.i > ui.lastEv){ ui.q.push(e); ui.lastEv = e.i; } if(g.n < ui.lastEv){ ui.lastEv = g.n; snap(g); } }
+  if(ui.q.length) runQueue(); else if(!ui.busy){ snap(g); refresh(); } else refresh();
+}
+})();
+</script>
+</body>
+</html>
