@@ -76,8 +76,70 @@ function findWin(g, r0, c0){
   return null;
 }
 
+// ---------- robot (runs only on the hidden robot page; uses the shared board only) ----------
+let botWinCache = null;
+function botWindows(cols, rows){
+  const key = cols+"x"+rows;
+  if(botWinCache && botWinCache.key===key) return botWinCache;
+  const W = [], byCell = Array.from({length:cols*rows}, ()=>[]);
+  for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) for(const [dr,dc] of DIRS){
+    const er=r+3*dr, ec=c+3*dc; if(er<0||er>=rows||ec<0||ec>=cols) continue;
+    const w=[0,1,2,3].map(k=>(r+k*dr)*cols+(c+k*dc)); const wi=W.length; W.push(w); w.forEach(i=>byCell[i].push(wi));
+  }
+  botWinCache = { key, W, byCell };
+  return botWinCache;
+}
+function botMove(g, me, lvl){
+  const cols=g.cols, rows=g.rows, b=g.b.slice(), op = me===1?2:1;
+  const { W, byCell } = botWindows(cols, rows);
+  const h = []; for(let c=0;c<cols;c++){ let r=rows-1; while(r>=0 && b[r*cols+c]) r--; h.push(r); }
+  const legal = () => { const o=[]; for(let c=0;c<cols;c++) if(h[c]>=0) o.push(c); return o; };
+  const wins = (i, v) => byCell[i].some(wi => W[wi].every(j => b[j]===v));
+  const center = (cols-1)/2;
+  const order = Array.from({length:cols},(_,c)=>c).sort((x,y)=>Math.abs(x-center)-Math.abs(y-center));
+  const moves = legal(); if(!moves.length) return null;
+  const rnd = a => a[Math.floor(Math.random()*a.length)];
+  const play = (c,v) => { const i=h[c]*cols+c; b[i]=v; h[c]--; return i; };
+  const undo = (c) => { h[c]++; b[h[c]*cols+c]=0; };
+  // 1) win now  2) block (not on kolay always)
+  const winCols = v => moves.filter(c => { const i=play(c,v); const w=wins(i,v); undo(c); return w; });
+  const myWin = winCols(me); if(myWin.length && (lvl!=="kolay" || Math.random()<.7)) return myWin[0];
+  const theirWin = winCols(op); if(theirWin.length && (lvl!=="kolay" || Math.random()<.5)) return theirWin[0];
+  if(lvl==="kolay" && Math.random()<.5) return rnd(moves);
+  const evalB = () => { let s=0;
+    for(const w of W){ let m=0,t=0; for(const j of w){ if(b[j]===me) m++; else if(b[j]===op) t++; }
+      if(m&&t) continue; if(m===3) s+=50; else if(m===2) s+=8; else if(m===1) s+=1; if(t===3) s-=60; else if(t===2) s-=9; else if(t===1) s-=1; }
+    for(let r=0;r<rows;r++){ const cc=Math.floor(cols/2); if(b[r*cols+cc]===me) s+=4; else if(b[r*cols+cc]===op) s-=4; }
+    return s; };
+  const t0 = performance.now(); let out = false, nodes = 0;
+  const ab = (depth, a, bt, turn, ply) => {
+    if((++nodes & 63)===0 && performance.now()-t0>35){ out=true; return 0; }
+    if(depth===0) return evalB();
+    let any=false, best = turn===me ? -1e9 : 1e9;
+    for(const c of order){ if(h[c]<0) continue; any=true;
+      const i=play(c,turn);
+      let v; if(wins(i,turn)) v = (turn===me ? 1 : -1) * (100000 - ply); else v = ab(depth-1, a, bt, turn===me?op:me, ply+1);
+      undo(c); if(out) return 0;
+      if(turn===me){ if(v>best) best=v; if(best>a) a=best; } else { if(v<best) best=v; if(best<bt) bt=best; }
+      if(a>=bt) break; }
+    return any ? best : 0;
+  };
+  const maxD = lvl==="zor" ? 8 : lvl==="orta" ? 3 : 1;
+  let bestC = order.find(c=>h[c]>=0), scores = null;
+  for(let d=1; d<=maxD; d++){
+    const sc = {}; let bv=-1e9, bc=null;
+    for(const c of order){ if(h[c]<0) continue;
+      const i=play(c,me); const v = wins(i,me) ? 100000 : ab(d-1, -1e9, 1e9, op, 1); undo(c);
+      if(out) break; sc[c]=v; if(v>bv){ bv=v; bc=c; } }
+    if(out) break; bestC = bc; scores = sc;
+  }
+  if(lvl==="kolay" && scores){ const ok = Object.keys(scores).map(Number).filter(c=>scores[c]>-50000); if(ok.length && Math.random()<.5) return rnd(ok); }
+  if(lvl==="orta" && scores && Math.random()<.2){ const top=Math.max(...Object.values(scores)); const near=Object.keys(scores).map(Number).filter(c=>scores[c]>=top-6); return rnd(near); }
+  return bestC;
+}
+
 // local UI state (per phone)
-let ui = null;           // DOM refs
+let ui = null;          // DOM refs
 let shownMv = -1;        // last move number already drawn (to animate only new discs)
 let hoverCol = -1;       // column under the finger
 let pending = false;     // waiting for host after my tap
@@ -135,6 +197,11 @@ Room.mount({
   },
   turnOf(g){ return g && !g.win ? g.turn : null; },
   onRound(){ shownMv = -1; pending = false; hoverCol = -1; },
+  bot(R){
+    const g = R.state; if(!g || g.win || g.turn!==R.role) return null;
+    const c = botMove(g, VAL[R.role], R.botLevel);
+    return c===null ? null : { c };
+  },
 
   onAction(R, by, a){
     const g = JSON.parse(JSON.stringify(R.state));

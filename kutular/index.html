@@ -79,6 +79,99 @@ function segDist(px, py, x1, y1, x2, y2){
 }
 function mk(tag, attrs, parent){ const e=document.createElementNS(NS, tag); for(const k in attrs) e.setAttribute(k, attrs[k]); if(parent) parent.appendChild(e); return e; }
 
+// ---------- robot (hidden robot page only; uses the public board) ----------
+function botPick(g, lvl){
+  const n = g.n, L = { h: g.h.split(""), v: g.v.split("") }, bx = g.bx.split("");
+  const rnd = a => a[Math.floor(Math.random()*a.length)];
+  const sides = (r,c) => boxSides(n,r,c).filter(([t,i]) => L[t][i]!==".").length;
+  const free = []; for(const t of ["h","v"]) L[t].forEach((x,i) => { if(x===".") free.push([t,i]); });
+  if(!free.length) return null;
+  const caps = free.filter(([t,i]) => boxesOfLine(n,t,i).some(([r,c]) => bx[r*n+c]==="." && sides(r,c)===3));
+  const safe = free.filter(([t,i]) => boxesOfLine(n,t,i).every(([r,c]) => bx[r*n+c]!=="." || sides(r,c)<2));
+  if(lvl==="kolay"){
+    if(caps.length && Math.random()<.7) return rnd(caps);
+    if(safe.length && Math.random()<.55) return rnd(safe);
+    return rnd(free);
+  }
+  // component analysis of unclaimed boxes (connected through undrawn shared sides)
+  const comps = () => {
+    const seen = new Set(), out = [];
+    for(let s=0;s<n*n;s++){ if(bx[s]!=="." || seen.has(s)) continue;
+      const stack=[s], cells=[]; seen.add(s); let border=0;
+      while(stack.length){ const k=stack.pop(); cells.push(k); const r=Math.floor(k/n), c=k%n;
+        for(const [t,i] of boxSides(n,r,c)){ if(L[t][i]!==".") continue;
+          const nb = boxesOfLine(n,t,i).map(([rr,cc])=>rr*n+cc).filter(x=>x!==k);
+          if(!nb.length){ border++; continue; }
+          if(bx[nb[0]]==="." && !seen.has(nb[0])){ seen.add(nb[0]); stack.push(nb[0]); } } }
+      const loop = border===0 && cells.every(k => sides(Math.floor(k/n), k%n)===2);
+      out.push({ cells, len: cells.length, loop });
+    }
+    return out;
+  };
+  const memo = new Map();
+  // V(list) = best net boxes for the player who must open one of these components
+  const V = list => {
+    if(!list.length) return 0;
+    const key = list.map(x=>(x.loop?"L":"C")+x.len).sort().join(","); if(memo.has(key)) return memo.get(key);
+    let best = -1e9;
+    for(let j=0;j<list.length;j++){ const c=list[j], rest=list.filter((_,q)=>q!==j), vr=V(rest);
+      let opp = c.len + vr;
+      if(c.loop && c.len>=4) opp = Math.max(opp, c.len-8 - vr);
+      else if(!c.loop && c.len>=3) opp = Math.max(opp, c.len-4 - vr);
+      best = Math.max(best, -opp); }
+    memo.set(key, best); return best;
+  };
+  if(caps.length){
+    if(lvl==="zor" && !safe.length){
+      // double-dealing: exactly one 3-sided box A whose open side leads to the chain's last box B
+      const three = []; for(let k=0;k<n*n;k++) if(bx[k]==="." && sides(Math.floor(k/n),k%n)===3) three.push(k);
+      if(three.length===1){
+        const A=three[0], ar=Math.floor(A/n), ac=A%n;
+        const [ta,ia] = boxSides(n,ar,ac).find(([t,i])=>L[t][i]===".");
+        const nbA = boxesOfLine(n,ta,ia).map(([r,c])=>r*n+c).filter(x=>x!==A);
+        if(nbA.length && bx[nbA[0]]==="."){
+          const B=nbA[0], br=Math.floor(B/n), bc=B%n;
+          if(sides(br,bc)===2){
+            const far = boxSides(n,br,bc).find(([t,i]) => L[t][i]==="." && !(t===ta && i===ia));
+            const farNb = boxesOfLine(n,far[0],far[1]).map(([r,c])=>r*n+c).filter(x=>x!==B);
+            if(!farNb.length || (bx[farNb[0]]==="." && sides(Math.floor(farNb[0]/n), farNb[0]%n)<=1)){
+              const sv = bx.slice(); bx[A]="x"; bx[B]="x"; L[ta][ia]="x"; L[far[0]][far[1]]="x";
+              const rest = comps(); bx.splice(0, bx.length, ...sv); L[ta][ia]="."; L[far[0]][far[1]]=".";
+              const vr = V(rest);
+              if(rest.length && (-2 - vr) > (2 + vr)) return far;
+            }
+          }
+        }
+      }
+    }
+    // prefer captures that do not hand a 3-sided box elsewhere (chain order doesn't matter much)
+    return rnd(caps);
+  }
+  if(safe.length){
+    if(lvl==="zor"){ // prefer safe moves on lines touching fewer drawn sides (keeps options open)
+      const sc = ([t,i]) => boxesOfLine(n,t,i).reduce((s,[r,c]) => s + (bx[r*n+c]==="." ? sides(r,c) : 0), 0);
+      const m = Math.min(...safe.map(sc)); return rnd(safe.filter(x=>sc(x)===m));
+    }
+    return rnd(safe);
+  }
+  // must give something away: open the component that hurts least
+  const cs = comps();
+  let pickC = cs[0];
+  if(lvl==="zor"){
+    let best=-1e9;
+    for(let j=0;j<cs.length;j++){ const c=cs[j], rest=cs.filter((_,q)=>q!==j), vr=V(rest);
+      let opp = c.len + vr; if(c.loop && c.len>=4) opp=Math.max(opp, c.len-8-vr); else if(!c.loop && c.len>=3) opp=Math.max(opp, c.len-4-vr);
+      if(-opp>best){ best=-opp; pickC=c; } }
+  } else pickC = cs.reduce((a,b) => (b.len + (b.loop?1:0)) < (a.len + (a.loop?1:0)) ? b : a);
+  const set = new Set(pickC.cells);
+  const lines = free.filter(([t,i]) => boxesOfLine(n,t,i).some(([r,c]) => set.has(r*n+c)));
+  // a 2-chain is opened in the middle so it can't be double-dealt
+  if(!pickC.loop && pickC.len===2){ const mid = lines.find(([t,i]) => boxesOfLine(n,t,i).filter(([r,c])=>set.has(r*n+c)).length===2); if(mid) return mid; }
+  // otherwise prefer a line that touches no other component box
+  const own = lines.filter(([t,i]) => boxesOfLine(n,t,i).every(([r,c]) => bx[r*n+c]!=="." || set.has(r*n+c)));
+  return rnd(own.length ? own : lines.length ? lines : free);
+}
+
 // local UI state (per phone)
 let ui = null;   // { key, el, svg, lines:{}, boxes:[], pv, ... }
 let pending = null;   // [t,i] line I just sent, shown until state arrives
@@ -106,6 +199,11 @@ Room.mount({
   },
   turnOf(g){ return g && !g.over ? g.turn : null; },
   onRound(){ pending = null; preview = null; },
+  bot(R){
+    const g = R.state; if(!g || g.over || g.turn!==R.role) return null;
+    const p = botPick(g, R.botLevel);
+    return p ? { t:p[0], i:p[1] } : null;
+  },
   onAction(R, by, a){
     const g = JSON.parse(JSON.stringify(R.state));
     if(!g || g.over || g.turn!==by || !a) return;

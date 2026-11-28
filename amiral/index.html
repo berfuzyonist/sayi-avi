@@ -169,6 +169,65 @@ setInterval(()=>{
   }
 }, 1200);
 
+/* ---------- robot (hidden robot page only) ----------
+   Knows only its own fleet (R.store) and the public results of its own shots (g.s[me], g.sk[me]). */
+function botShot(g, me, lvl){
+  const n=g.n, fleet=FLEETS[n], shots=g.s[me], sunk=g.sk[me];
+  const rnd=a=>a[Math.floor(Math.random()*a.length)];
+  const open=[]; for(let i=0;i<n*n;i++) if(shots[i]===".") open.push(i);
+  if(!open.length) return null;
+  const sunkCells=new Set(); sunk.forEach(x=>x.slice(1).forEach(j=>sunkCells.add(j)));
+  const hits=[]; for(let i=0;i<n*n;i++) if(shots[i]==="x" && !sunkCells.has(i)) hits.push(i);
+  const hitSet=new Set(hits);
+  // cells known to be water: next to a sunk ship, or diagonal to any hit (ships are straight and never touch)
+  const water=nearSet(n, sunk);
+  for(let i=0;i<n*n;i++) if(shots[i]==="x"){ const r=Math.floor(i/n), c=i%n;
+    for(const [dr,dc] of [[1,1],[1,-1],[-1,1],[-1,-1]]){ const rr=r+dr, cc=c+dc; if(rr>=0&&rr<n&&cc>=0&&cc<n) water.add(rr*n+cc); } }
+  const cand=open.filter(i=>!water.has(i));
+  const orth=i=>{ const r=Math.floor(i/n), c=i%n, o=[]; if(r>0)o.push(i-n); if(r<n-1)o.push(i+n); if(c>0)o.push(i-1); if(c<n-1)o.push(i+1); return o; };
+  const targets=()=>{
+    for(const h of hits){ // a line of hits: extend its ends
+      const r=Math.floor(h/n), c=h%n;
+      if((c<n-1 && hitSet.has(h+1)) || (c>0 && hitSet.has(h-1))){ let a=c, b=c; while(a>0 && hitSet.has(r*n+a-1)) a--; while(b<n-1 && hitSet.has(r*n+b+1)) b++;
+        const t=[]; if(a>0) t.push(r*n+a-1); if(b<n-1) t.push(r*n+b+1); const ok=t.filter(i=>shots[i]==="." && !water.has(i)); if(ok.length) return ok; }
+      if((r<n-1 && hitSet.has(h+n)) || (r>0 && hitSet.has(h-n))){ let a=r, b=r; while(a>0 && hitSet.has((a-1)*n+c)) a--; while(b<n-1 && hitSet.has((b+1)*n+c)) b++;
+        const t=[]; if(a>0) t.push((a-1)*n+c); if(b<n-1) t.push((b+1)*n+c); const ok=t.filter(i=>shots[i]==="." && !water.has(i)); if(ok.length) return ok; }
+    }
+    const t=[]; hits.forEach(h=>orth(h).forEach(j=>{ if(shots[j]==="." && !water.has(j)) t.push(j); })); return t;
+  };
+  if(lvl==="kolay"){
+    if(hits.length && Math.random()<.45){ const t=targets(); if(t.length) return rnd(t); }
+    return rnd(Math.random()<.6 ? open : (cand.length?cand:open));
+  }
+  if(lvl==="orta"){
+    if(hits.length){ const t=targets(); if(t.length) return rnd(t); }
+    const par=cand.filter(i=>(Math.floor(i/n)+i%n)%2===0);
+    return rnd(par.length ? par : cand.length ? cand : open);
+  }
+  // zor: probability density over placements of the ships still afloat
+  const left=fleet.map((f,k)=>k).filter(k=>!sunk.some(x=>x[0]===k)).map(k=>fleet[k][0]);
+  const dens=new Float64Array(n*n);
+  for(const len of left) for(let v=0;v<2;v++) for(let r=0;r<(v?n-len+1:n);r++) for(let c=0;c<(v?n:n-len+1);c++){
+    const cells=[]; let ok=true, cover=0;
+    for(let k=0;k<len;k++){ const i=v?(r+k)*n+c:r*n+c+k; const ch=shots[i];
+      if(ch==="o" || sunkCells.has(i) || water.has(i)){ ok=false; break; } if(ch==="x") cover++; cells.push(i); }
+    if(!ok) continue;
+    if(hits.length){ // a placement next to a hit it does not contain is impossible (ships never touch)
+      const own=new Set(cells); let bad=false;
+      for(const i of cells){ for(const j of around(n,i)) if(!own.has(j) && hitSet.has(j)){ bad=true; break; } if(bad) break; }
+      if(bad) continue;
+      if(!cover) continue;          // while something is wounded, only finish it
+    }
+    const w = cover ? Math.pow(30, cover) : 1;
+    for(const i of cells) if(shots[i]===".") dens[i]+=w;
+  }
+  let best=[], bv=0;
+  for(const i of open){ let d=dens[i]; if(d>bv+1e-9){ bv=d; best=[i]; } else if(Math.abs(d-bv)<1e-9 && d>0) best.push(i); }
+  if(best.length) return rnd(best);
+  const t=hits.length?targets():[]; if(t.length) return rnd(t);
+  return rnd(cand.length?cand:open);
+}
+
 /* ---------- rendering helpers ---------- */
 function E(tag, cls, text){ const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; }
 function makeBoard(n, small, onTap){
@@ -343,6 +402,19 @@ Room.mount({
   },
   turnOf(g){ return g && g.ph==="battle" && !g.win && !g.pend ? g.turn : null; },
   onRound(R){ RR=R; if(ui.round!==R.round) resetUi(R); },
+  bot(R){
+    RR=R;
+    const g=R.state; if(!g || g.win || R.ended) return null;
+    const me=R.role;
+    if(g.ph==="place"){
+      if(g.ready[me]) return null;
+      if(!myShips(R)){ const f=randomFleet(g.n, FLEETS[g.n]); if(!f) return null; R.store.set("fleet", f); }
+      return {t:"ready"};
+    }
+    if(g.turn!==me || g.pend) return null;
+    const i=botShot(g, me, R.botLevel);
+    return i==null ? null : {t:"shot", i};
+  },
   onAction(R, by, a){
     RR=R;
     const g=clone(R.state); if(!a || g.win) return;
