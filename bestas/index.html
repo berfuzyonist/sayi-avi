@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Beştaş</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.bt-players{display:flex;gap:10px;margin-bottom:12px}
+.bt-p{flex:1;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:16px;background:var(--card2);border:1px solid var(--line);min-width:0;
+  transition:box-shadow .25s,border-color .25s}
+.bt-p.act{border-color:var(--acc2);box-shadow:0 0 0 2px #ffb86b55,0 6px 20px #ffb86b22}
+.bt-p .nm{font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-p .sub2{font-size:12px;color:var(--mute);font-weight:600}
+.bt-p .ct{margin-left:auto;font-size:22px;font-weight:900}
+.chip{width:24px;height:24px;border-radius:50%;flex:none}
+.b-st{background:radial-gradient(circle at 35% 30%,#6a6380,#16131f 62%);box-shadow:0 1px 3px #000a}
+.w-st{background:radial-gradient(circle at 35% 30%,#fff,#e6e1f2 60%,#b5aec9);box-shadow:0 1px 3px #0008}
+.bt-wrapb{margin:0 -10px}
+.bt-board{display:grid;padding:6px;border-radius:14px;aspect-ratio:1;width:100%;max-width:440px;margin:0 auto;
+  background:linear-gradient(135deg,#e7c27f,#d4a55b 55%,#c99550);box-shadow:0 12px 30px #0008,inset 0 0 0 2px #a97a3a;touch-action:manipulation}
+.bt-c{position:relative;cursor:pointer}
+.bt-c::before,.bt-c::after{content:"";position:absolute;background:#6b4a1ccc;pointer-events:none}
+.bt-c::before{left:0;right:0;top:50%;height:1px;transform:translateY(-.5px)}
+.bt-c::after{top:0;bottom:0;left:50%;width:1px;transform:translateX(-.5px)}
+.bt-c.L::before{left:50%}.bt-c.R::before{right:50%}.bt-c.T::after{top:50%}.bt-c.B::after{bottom:50%}
+.bt-c .hs{position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#6b4a1c}
+.bt-c .s{position:absolute;inset:6%;border-radius:50%;z-index:2}
+.bt-c .s.new{animation:btpop .28s ease-out}
+@keyframes btpop{0%{transform:scale(.3);opacity:.2}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}
+.bt-c.last .s::after{content:"";position:absolute;left:50%;top:50%;width:30%;height:30%;transform:translate(-50%,-50%);border-radius:50%;background:var(--acc);box-shadow:0 0 6px var(--acc)}
+.bt-c.win .s{box-shadow:0 0 0 2px var(--ok),0 0 12px var(--ok);animation:winp 1s ease-in-out infinite}
+@keyframes winp{50%{transform:scale(1.1)}}
+.bt-c .s.ghost{opacity:.55;box-shadow:0 0 0 2px var(--acc2),0 0 14px var(--acc2);animation:gh 1s ease-in-out infinite}
+@keyframes gh{50%{opacity:.85;transform:scale(1.08)}}
+.bt-confirm{display:flex;gap:10px;align-items:center;margin-top:12px;min-height:50px}
+.bt-confirm .btn{margin:0}
+.bt-note{text-align:center;font-size:14px;color:var(--mute);margin-top:10px}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const DIRS=[[0,1],[1,0],[1,1],[1,-1]];
+function other(r){ return r==="host" ? "guest" : "host"; }
+function colorOf(g, role){ return role===g.black ? "b" : "w"; }
+// winning line through i (five or more of colour c), or null
+function winLine(b, n, i, c){
+  const r0=Math.floor(i/n), c0=i%n;
+  for(const [dr,dc] of DIRS){
+    const l=[i];
+    for(const s of [1,-1]){ let r=r0+dr*s, cc=c0+dc*s; while(r>=0&&r<n&&cc>=0&&cc<n && b[r*n+cc]===c){ l.push(r*n+cc); r+=dr*s; cc+=dc*s; } }
+    if(l.length>=5) return l.sort((x,y)=>x-y);
+  }
+  return null;
+}
+
+/* ---------- robot: pattern-based threat scoring ---------- */
+function dirScore(s){        // s: 9 chars, centre index 4 is ours; m=ours, o=blocked, .=empty
+  let best=0;
+  for(let k=0;k<=4;k++){ const w=s.substr(k,5); if(w.indexOf("o")>=0) continue;
+    let m=0; for(const ch of w) if(ch==="m") m++;
+    const v = m===5 ? 1e6 : m===4 ? 1e4 : m===3 ? 300 : m===2 ? 30 : 3;
+    if(v>best) best=v; }
+  for(let k=0;k<=3;k++){ const w=s.substr(k,6); if(w[0]!=="."||w[5]!=="."||w.indexOf("o")>=0) continue;
+    let m=0; for(let j=1;j<5;j++) if(w[j]==="m") m++;
+    const v = m===4 ? 1e5 : m===3 ? 3000 : m===2 ? 200 : 0;
+    if(v>best) best=v; }
+  return best;
+}
+function cellScore(b, n, i, c){
+  const r0=Math.floor(i/n), c0=i%n; let sum=0, fours=0, threes=0;
+  for(const [dr,dc] of DIRS){
+    let s="";
+    for(let k=-4;k<=4;k++){ const r=r0+dr*k, cc=c0+dc*k;
+      if(k===0){ s+="m"; continue; }
+      if(r<0||r>=n||cc<0||cc>=n){ s+="o"; continue; }
+      const v=b[r*n+cc]; s+= v==="." ? "." : v===c ? "m" : "o"; }
+    const d=dirScore(s); sum+=d;
+    if(d>=1e4 && d<1e6) fours++; else if(d===3000) threes++;
+  }
+  if(fours>=2 || (fours && threes)) sum+=5e4; else if(threes>=2) sum+=2e4;
+  return sum;
+}
+function candidates(b, n){
+  const out=[], N=n*n; let any=false;
+  for(let i=0;i<N;i++){ if(b[i]!==".") { any=true; continue; }
+    const r0=Math.floor(i/n), c0=i%n; let near=false;
+    for(let dr=-2;dr<=2 && !near;dr++) for(let dc=-2;dc<=2;dc++){ const r=r0+dr, c=c0+dc; if(r>=0&&r<n&&c>=0&&c<n && b[r*n+c]!=="."){ near=true; break; } }
+    if(near) out.push(i); }
+  if(!any){ const m=Math.floor(n/2); return [m*n+m]; }
+  return out;
+}
+function bestThreat(b, n, c){ let best=0; for(const i of candidates(b,n)){ const v=cellScore(b,n,i,c); if(v>best) best=v; } return best; }
+// victory by continuous fours: returns the first move of a forced win, or -1
+function fiveAround(b, n, i, c){
+  const r0=Math.floor(i/n), c0=i%n, out=[];
+  for(const [dr,dc] of DIRS) for(let k=-4;k<=4;k++){ if(!k) continue; const r=r0+dr*k, cc=c0+dc*k; if(r<0||r>=n||cc<0||cc>=n) continue;
+    const j=r*n+cc; if(b[j]!=="." || out.includes(j)) continue; b[j]=c; if(winLine(b,n,j,c)) out.push(j); b[j]="."; }
+  return out;
+}
+function fiveCell(b, n, c, cand){ for(const i of cand){ if(b[i]!==".") continue; b[i]=c; const w=winLine(b,n,i,c); b[i]="."; if(w) return i; } return -1; }
+function vcf(b, n, me, op, depth, deadline){
+  if(performance.now()>deadline) return -1;
+  const cand=candidates(b,n);
+  const f=fiveCell(b,n,me,cand); if(f>=0) return f;
+  if(depth<=0 || fiveCell(b,n,op,cand)>=0) return -1;
+  for(const i of cand){
+    if(cellScore(b,n,i,me)<1e4) continue;
+    b[i]=me; const fs=fiveAround(b,n,i,me); let ok=false;
+    if(fs.length>=2) ok=true;
+    else if(fs.length===1){ const j=fs[0]; b[j]=op; ok = !winLine(b,n,j,op) && vcf(b,n,me,op,depth-1,deadline)>=0; b[j]="."; }
+    b[i]=".";
+    if(ok) return i;
+    if(performance.now()>deadline) return -1;
+  }
+  return -1;
+}
+function botMove(g, me, level){
+  const n=g.n, b=g.b.split(""), op = me==="b" ? "w" : "b";
+  const cand=candidates(b,n);
+  if(cand.length===1 && b.every(v=>v===".")) {
+    const m=Math.floor(n/2); return level==="kolay" ? m*n+m+(Math.random()<.5?1:-1) : m*n+m;
+  }
+  const sc=cand.map(i=>({i, a:cellScore(b,n,i,me), d:cellScore(b,n,i,op)}));
+  const win=sc.find(x=>x.a>=1e6); if(win && (level!=="kolay" || Math.random()<.85)) return win.i;
+  const must=sc.filter(x=>x.d>=1e6);
+  if(must.length && (level!=="kolay" || Math.random()<.6)) return must[0].i;
+  if(level==="kolay"){
+    sc.forEach(x=>x.v=x.a+x.d*.4+Math.random()*400);
+    sc.sort((x,y)=>y.v-x.v);
+    const top=sc.slice(0, Math.random()<.35 ? 8 : 3);
+    return top[Math.floor(Math.random()*top.length)].i;
+  }
+  if(level==="orta"){
+    sc.forEach(x=>x.v=x.a+x.d*.75+Math.random()*60);
+    sc.sort((x,y)=>y.v-x.v); return sc[0].i;
+  }
+  // zor: one more ply — prefer moves that leave the opponent weakest
+  const t0=performance.now();
+  sc.forEach(x=>x.v=x.a+x.d*.95);
+  sc.sort((x,y)=>y.v-x.v);
+  const oppNow=Math.max(...sc.map(x=>x.d));
+  // my open four / double threat wins unless the opponent already has a four
+  const killer=sc.find(x=>x.a>=5e4); if(killer && oppNow<1e4) return killer.i;
+  const myV=vcf(b,n,me,op,8,t0+15); if(myV>=0) return myV;
+  const oppV = oppNow>=1e4 ? -1 : vcf(b,n,op,me,6,t0+22);
+  // shallow threat search: my move, the opponent's best replies, then a static look at the position
+  const evalTurn=(side,oth)=>{          // position score for `side`, who is to move
+    let s=0,o=0,oFive=0;
+    for(const i of candidates(b,n)){ const v=cellScore(b,n,i,side); if(v>s) s=v; const w=cellScore(b,n,i,oth); if(w>o) o=w; if(w>=1e6) oFive++; }
+    if(s>=1e6) return 1e7;
+    if(oFive>=2) return -1e7;
+    if(oFive) return -o*.4 + s*.1;
+    if(s>=5e4) return 5e6;
+    return s - o*.85;
+  };
+  let best=sc[0].i, bv=-1e18;
+  for(const x of sc.slice(0,8)){
+    if(performance.now()-t0>32) break;
+    b[x.i]=me;
+    let worst=1e18;
+    const replies=candidates(b,n).map(i=>({i, v:cellScore(b,n,i,op)+cellScore(b,n,i,me)*.95})).sort((p,q)=>q.v-p.v);
+    if(replies.length && cellScore(b,n,replies[0].i,op)>=1e6) worst=-1e8;   // the opponent simply wins
+    else {
+      const fs = x.a>=1e4 ? fiveAround(b,n,x.i,me) : [];
+      const ys = fs.length>=2 ? [] : fs.length===1 ? [{i:fs[0]}] : replies.slice(0,6);
+      if(fs.length>=2) worst=1e7;
+      for(const y of ys){ b[y.i]=op; const v=evalTurn(me,op); b[y.i]="."; if(v<worst) worst=v; }
+    }
+    b[x.i]=".";
+    if(oppV>=0 && performance.now()-t0<34){ b[x.i]=me; if(vcf(b,n,op,me,6,t0+38)>=0) worst-=3e5; b[x.i]="."; }
+    const v=worst + (x.a + x.d)*.05;
+    if(v>bv){ bv=v; best=x.i; }
+  }
+  return best;
+}
+
+/* ---------- local UI state ---------- */
+let sel=-1, selKey="", prevB=null, prevRound=-1;
+
+Room.mount({
+  id: "bestas",
+  title: "Beştaş",
+  icon: "⭕",
+  tagline: "Beş taşı yan yana dizen kazanır. Hem saldır hem savun!",
+  rules: [
+    "Siyah başlar; sırayla kesişim noktalarına birer taş koyarsınız.",
+    "Yatay, dikey ya da çapraz 5 (veya daha fazla) taşı kesintisiz dizen kazanır.",
+    "Yanlış dokunmayı önlemek için: ilk dokunuş taşı soluk gösterir, aynı noktaya tekrar dokununca (ya da “Koy”a basınca) taş yerleşir.",
+    "Tahta dolar ve kimse dizemezse berabere. Her rövanşta siyah diğer oyuncuya geçer."
+  ],
+  setup: [{ key:"size", label:"Tahta", choices:[[15,"15×15"],[13,"13×13"]], def:15 }],
+  init(R){
+    const n = R.settings.size===13 ? 13 : 15, prev=R.state;
+    return { n, b: ".".repeat(n*n), black: R.starter, turn: R.starter, last: -1, mv: 0, win: null,
+      score: prev && prev.score || {host:0, guest:0}, over: false };
+  },
+  turnOf(g){ return g && !g.over ? g.turn : null; },
+  onRound(){ sel=-1; prevB=null; },
+  bot(R){
+    const g=R.state; if(!g || g.over || g.turn!==R.role) return null;
+    const i=botMove(g, colorOf(g,R.role), R.botLevel);
+    return i==null ? null : { i };
+  },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(g.over || g.turn!==by) return;
+    const i = a && a.i; if(!Number.isInteger(i) || i<0 || i>=g.n*g.n || g.b[i]!==".") return;
+    const c=colorOf(g,by); g.b = g.b.slice(0,i)+c+g.b.slice(i+1); g.last=i; g.mv++;
+    const w=winLine(g.b,g.n,i,c);
+    if(w){ g.win=w; g.over=true; g.score[by]++; R.setState(g);
+      R.end({ winner: by, text: w.length+" taş dizildi · Skor " + R.nameOf("host") + " " + g.score.host + " – " + g.score.guest + " " + R.nameOf("guest") }); return; }
+    if(g.b.indexOf(".")<0){ g.over=true; g.win=[]; R.setState(g); R.end({ winner:null, text:"Tahta doldu." }); return; }
+    g.turn=other(by); R.setState(g);
+  },
+  render(R, el){
+    const g=R.state; if(!g) return;
+    if(prevRound!==R.round){ prevRound=R.round; prevB=null; sel=-1; }
+    const key=R.round+"_"+g.mv; if(selKey!==key){ selKey=key; sel=-1; }
+    const n=g.n, me=R.role, myC=colorOf(g,me);
+    const mine=!g.over && g.turn===me && !R.ended;
+    el.innerHTML="";
+    const t=document.createElement("div"); t.className="turn "+(mine?"me":"them");
+    t.textContent = g.over||R.ended ? "Oyun bitti" : mine ? "Sıra sende" : "Sıra "+R.loc(R.oppName);
+    el.appendChild(t);
+    const pl=document.createElement("div"); pl.className="bt-players";
+    for(const role of [me, other(me)]){
+      const c=colorOf(g,role), p=document.createElement("div");
+      p.className="bt-p"+(!g.over && g.turn===role?" act":"");
+      p.innerHTML='<span class="chip '+c+'-st"></span><div style="min-width:0"><div class="nm who '+role+'"></div><div class="sub2"></div></div><span class="ct">'+g.score[role]+'</span>';
+      p.querySelector(".nm").textContent = role===me ? "Sen" : R.oppName;
+      p.querySelector(".sub2").textContent = c==="b" ? "Siyah · başlar" : "Beyaz";
+      pl.appendChild(p);
+    }
+    el.appendChild(pl);
+    const wrapb=document.createElement("div"); wrapb.className="bt-wrapb";
+    const bd=document.createElement("div"); bd.className="bt-board"; bd.style.gridTemplateColumns="repeat("+n+",1fr)";
+    const h=n===15 ? [3,7,11] : [3,6,9];
+    const win=new Set(g.win||[]);
+    for(let i=0;i<n*n;i++){
+      const r=Math.floor(i/n), c=i%n, v=g.b[i], d=document.createElement("div");
+      d.className="bt-c"+(c===0?" L":"")+(c===n-1?" R":"")+(r===0?" T":"")+(r===n-1?" B":"")+(i===g.last?" last":"")+(win.has(i)?" win":"");
+      if(v==="." && h.includes(r) && h.includes(c) && (r===c || r+c===n-1)) { const s=document.createElement("span"); s.className="hs"; d.appendChild(s); }
+      if(v!=="."){ const s=document.createElement("span"); s.className="s "+v+"-st"+(prevB && prevB[i]==="." ? " new":""); d.appendChild(s); }
+      else if(i===sel && mine){ const s=document.createElement("span"); s.className="s ghost "+myC+"-st"; d.appendChild(s); }
+      if(v==="." && mine) d.onclick=()=>{ if(sel===i){ sel=-1; R.act({i}); } else { sel=i; R.render(); } };
+      bd.appendChild(d);
+    }
+    wrapb.appendChild(bd); el.appendChild(wrapb);
+    prevB=g.b;
+    const cf=document.createElement("div"); cf.className="bt-confirm";
+    if(mine && sel>=0){
+      const ok=document.createElement("button"); ok.className="btn"; ok.textContent="✓ Buraya koy";
+      ok.onclick=()=>{ const i=sel; sel=-1; R.act({i}); };
+      const no=document.createElement("button"); no.className="btn sec"; no.textContent="Vazgeç"; no.style.flex="0 0 34%";
+      no.onclick=()=>{ sel=-1; R.render(); };
+      cf.append(ok,no);
+    } else {
+      const p=document.createElement("div"); p.className="bt-note"; p.style.width="100%";
+      p.textContent = g.over ? (g.win && g.win.length ? "Kazanan dizi parlıyor ✨" : "Berabere") : mine ? "Bir noktaya dokun, sonra onayla · 5'li dizen kazanır" : R.oppName+" düşünüyor…";
+      cf.appendChild(p);
+    }
+    el.appendChild(cf);
+  }
+});
+})();
+</script>
+</body>
+</html>

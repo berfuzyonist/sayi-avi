@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Reversi</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.rv-players{display:flex;gap:10px;margin-bottom:12px}
+.rv-p{flex:1;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:16px;background:var(--card2);border:1px solid var(--line);
+  transition:box-shadow .25s,border-color .25s,transform .25s;min-width:0}
+.rv-p.act{border-color:var(--acc2);box-shadow:0 0 0 2px #ffb86b55,0 6px 20px #ffb86b22;transform:translateY(-1px)}
+.rv-p .d{width:26px;height:26px;border-radius:50%;flex:none}
+.rv-p .nm{font-weight:800;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv-p .ct{margin-left:auto;font-size:24px;font-weight:900;font-variant-numeric:tabular-nums}
+.rv-p .wins{font-size:12px;color:var(--mute);font-weight:600}
+.d.b{background:radial-gradient(circle at 35% 30%,#5a5470,#14121c 60%);box-shadow:0 2px 4px #0008,inset 0 -2px 3px #0009}
+.d.w{background:radial-gradient(circle at 35% 30%,#fff,#d9d4ea 65%,#aaa3c4);box-shadow:0 2px 4px #0008,inset 0 -2px 3px #0003}
+.rv-board{display:grid;gap:3px;padding:7px;border-radius:18px;max-width:420px;margin:0 auto;aspect-ratio:1;
+  background:linear-gradient(145deg,#1d6b4f,#11533c);box-shadow:0 12px 30px #0007,inset 0 0 0 2px #0e3f2e}
+.rv-c{position:relative;border-radius:6px;background:#2b8a64;box-shadow:inset 0 0 0 1px #ffffff12;perspective:300px;cursor:default}
+.rv-c.hint{cursor:pointer}
+.rv-c.hint::after{content:"";position:absolute;left:50%;top:50%;width:26%;height:26%;transform:translate(-50%,-50%);border-radius:50%;
+  background:#ffffff40;box-shadow:0 0 0 2px #ffffff22;animation:hintp 1.4s ease-in-out infinite}
+.rv-c.hint:active{background:#36a077}
+@keyframes hintp{50%{transform:translate(-50%,-50%) scale(1.3);background:#ffffff66}}
+.rv-c .d{position:absolute;inset:9%;border-radius:50%}
+.rv-c.last .d::after{content:"";position:absolute;left:50%;top:50%;width:18%;height:18%;transform:translate(-50%,-50%);border-radius:50%;background:var(--acc)}
+.d.new{animation:rvpop .3s ease-out backwards}
+@keyframes rvpop{0%{transform:scale(.2);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}
+.d.fb{animation:toB .5s ease-in-out backwards}
+.d.fw{animation:toW .5s ease-in-out backwards}
+@keyframes toB{0%{transform:rotateY(0);background:radial-gradient(circle at 35% 30%,#fff,#d9d4ea 65%,#aaa3c4)}
+  49%{background:radial-gradient(circle at 35% 30%,#fff,#d9d4ea 65%,#aaa3c4)}50%{transform:rotateY(90deg) scale(1.15)}100%{transform:rotateY(0)}}
+@keyframes toW{0%{transform:rotateY(0);background:radial-gradient(circle at 35% 30%,#5a5470,#14121c 60%)}
+  49%{background:radial-gradient(circle at 35% 30%,#5a5470,#14121c 60%)}50%{transform:rotateY(90deg) scale(1.15)}100%{transform:rotateY(0)}}
+.rv-note{text-align:center;font-size:14px;color:var(--mute);margin-top:12px;min-height:20px}
+.rv-note b{color:var(--warn)}
+.rv-bar{height:8px;border-radius:99px;overflow:hidden;display:flex;margin:0 0 12px;background:#0003}
+.rv-bar i{display:block;height:100%;transition:width .5s}
+.rv-bar .bb{background:#615a80}.rv-bar .ww{background:#e8e4f6}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+const DIRS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+// b: string, "." empty, "b" black, "w" white
+function flipsFor(b, n, i, c){
+  if(b[i] !== ".") return null;
+  const o = c==="b" ? "w" : "b", r0 = Math.floor(i/n), c0 = i%n, out = [];
+  for(const [dr,dc] of DIRS){
+    let r=r0+dr, cc=c0+dc; const run=[];
+    while(r>=0&&r<n&&cc>=0&&cc<n && b[r*n+cc]===o){ run.push(r*n+cc); r+=dr; cc+=dc; }
+    if(run.length && r>=0&&r<n&&cc>=0&&cc<n && b[r*n+cc]===c) out.push(...run);
+  }
+  return out.length ? out : null;
+}
+function legal(b, n, c){ const m=[]; for(let i=0;i<n*n;i++){ const f=flipsFor(b,n,i,c); if(f) m.push({i,f}); } return m; }
+function count(b){ let x=0,y=0; for(const ch of b){ if(ch==="b") x++; else if(ch==="w") y++; } return {b:x,w:y}; }
+function colorOf(g, role){ return role===g.black ? "b" : "w"; }
+function other(r){ return r==="host" ? "guest" : "host"; }
+
+/* ---------- positional weights ---------- */
+const WCACHE = {};
+function weights(n){
+  if(WCACHE[n]) return WCACHE[n];
+  const w = new Int16Array(n*n);
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++){
+    const rr=Math.min(r,n-1-r), cc=Math.min(c,n-1-c); let v;
+    if(rr===0&&cc===0) v=100; else if(rr+cc===1&&Math.min(rr,cc)===0) v=-20; else if(rr===1&&cc===1) v=-50;
+    else if(rr===0||cc===0) v = (rr===0&&cc===1)||(cc===0&&rr===1) ? -20 : (Math.max(rr,cc)===2 ? 10 : 5);
+    else if(rr===1||cc===1) v=-2; else v=-1;
+    w[r*n+c]=v;
+  }
+  return WCACHE[n]=w;
+}
+
+/* ---------- fast engine for the robot (Int8Array: 1 = me, -1 = opponent) ---------- */
+function E(n){
+  const N=n*n, ray=[];               // ray[i] = list of index-lists in each direction
+  for(let i=0;i<N;i++){ const r0=Math.floor(i/n), c0=i%n, rs=[];
+    for(const [dr,dc] of DIRS){ const l=[]; let r=r0+dr,c=c0+dc; while(r>=0&&r<n&&c>=0&&c<n){ l.push(r*n+c); r+=dr; c+=dc; } if(l.length>1) rs.push(l); }
+    ray.push(rs); }
+  const corners=[0,n-1,N-n,N-1];
+  const W=weights(n);
+  function canMove(b,i,p){ if(b[i]) return false; for(const l of ray[i]){ if(b[l[0]]!==-p) continue; for(let k=1;k<l.length;k++){ const v=b[l[k]]; if(v===p) return true; if(v!==-p) break; } } return false; }
+  function moves(b,p){ const m=[]; for(let i=0;i<N;i++) if(canMove(b,i,p)) m.push(i); return m; }
+  function play(b,i,p){ const nb=b.slice(); nb[i]=p; for(const l of ray[i]){ if(nb[l[0]]!==-p) continue; let k=1; while(k<l.length && nb[l[k]]===-p) k++; if(k<l.length && nb[l[k]]===p) for(let j=0;j<k;j++) nb[l[j]]=p; } return nb; }
+  function evalPos(b,p){
+    let s=0, empt=0;
+    for(let i=0;i<N;i++){ const v=b[i]; if(!v){ empt++; continue; } let w=W[i];
+      // X/C squares are harmless once their corner is taken
+      if(w<0 && w>=-50){ const r=Math.floor(i/n),c=i%n, cr=(r<n/2?0:n-1)*n+(c<n/2?0:n-1); if(b[cr] && Math.min(r,n-1-r)<=1 && Math.min(c,n-1-c)<=1) w=5; }
+      s+=v*p*w; }
+    const mm=moves(b,p).length, om=moves(b,-p).length;
+    s += (mm-om)*(empt>20?8:5);
+    let cm=0; for(const c of corners) cm+=b[c]*p; s+=cm*30;
+    return s;
+  }
+  function discs(b,p){ let s=0; for(let i=0;i<N;i++) s+=b[i]*p; return s; }
+  return { N, moves, play, evalPos, discs, W };
+}
+const ENG={};
+function eng(n){ return ENG[n] || (ENG[n]=E(n)); }
+
+function searchBest(g, me, level){
+  const n=g.n, e=eng(n), N=n*n;
+  const b=new Int8Array(N); for(let i=0;i<N;i++) b[i]= g.b[i]==="." ? 0 : (g.b[i]===me ? 1 : -1);
+  const ms=e.moves(b,1); if(!ms.length) return null;
+  if(ms.length===1) return ms[0];
+  const W=e.W;
+  if(level==="kolay"){
+    if(Math.random()<.5) return ms[Math.floor(Math.random()*ms.length)];
+    let best=ms[0],bv=-1; for(const i of ms){ const v=e.discs(e.play(b,i,1),1)+Math.random()*2; if(v>bv){bv=v;best=i;} } return best;
+  }
+  if(level==="orta"){
+    let best=ms[0],bv=-1e9; for(const i of ms){ const nb=e.play(b,i,1); const v=W[i]*2 + e.discs(nb,1)*.3 - e.moves(nb,-1).length*2 + Math.random()*6; if(v>bv){bv=v;best=i;} } return best;
+  }
+  // zor: iterative-deepening alpha-beta with time budget
+  const t0=performance.now(), LIMIT=30; let aborted=false, nodes=0;
+  let empties=0; for(let i=0;i<N;i++) if(!b[i]) empties++;
+  function neg(bd,p,depth,a,beta,passed,exact){
+    if((++nodes & 63)===0 && performance.now()-t0>LIMIT){ aborted=true; return 0; }
+    const mv=e.moves(bd,p);
+    if(!mv.length){
+      if(passed){ const d=e.discs(bd,p); return d>0 ? 10000+d : d<0 ? -10000+d : 0; }
+      return -neg(bd,-p,depth,-beta,-a,true,exact);
+    }
+    if(depth<=0){ if(!exact) return e.evalPos(bd,p); const d=e.discs(bd,p); return d>0 ? 10000+d : d<0 ? -10000+d : 0; }
+    mv.sort((x,y)=>W[y]-W[x]);
+    let best=-1e9;
+    for(const i of mv){ const v=-neg(e.play(bd,i,p),-p,depth-1,-beta,-a,false,exact); if(aborted) return 0;
+      if(v>best) best=v; if(v>a) a=v; if(a>=beta) break; }
+    return best;
+  }
+  const order=ms.slice().sort((x,y)=>W[y]-W[x]);
+  let chosen=order[0];
+  const maxD = empties<=10 ? empties : (n===6 ? 7 : 6);
+  const exact = empties<=10;
+  for(let d=exact?empties:2; d<=maxD; d++){
+    let bestI=order[0], bv=-1e9, a=-1e9;
+    for(const i of order){ const v=-neg(e.play(b,i,1),-1,d-1,-1e9,-a,false,exact); if(aborted) break; if(v>bv){bv=v;bestI=i;} if(v>a) a=v; }
+    if(aborted) break;
+    chosen=bestI; order.splice(order.indexOf(bestI),1); order.unshift(bestI);
+    if(exact) break;
+  }
+  return chosen;
+}
+
+/* ---------- local UI memory for animations ---------- */
+let prevB=null, prevRound=-1, noteKey="";
+
+Room.mount({
+  id: "reversi",
+  title: "Reversi",
+  icon: "⚪",
+  tagline: "Taşları sıkıştır, rengini çevir. Köşeler altın değerinde!",
+  rules: [
+    "Siyah başlar. Taşını, rakibin taşlarını kendi iki taşın arasına sıkıştıracak bir kareye koyarsın.",
+    "Sıkışan tüm taşlar (yatay, dikey, çapraz) senin rengine döner. Noktalı kareler oynayabileceğin yerlerdir.",
+    "Oynayacak yerin yoksa sıra otomatik olarak rakibe geçer (pas).",
+    "İki oyuncu da oynayamayınca oyun biter; tahtada daha çok taşı olan kazanır.",
+    "Her rövanşta siyah (ilk hamle) diğer oyuncuya geçer."
+  ],
+  setup: [{ key:"size", label:"Tahta", choices:[[8,"8×8"],[6,"6×6"]], def:8 }],
+  init(R){
+    const n = R.settings.size===6 ? 6 : 8, m=n/2;
+    const b = Array(n*n).fill(".");
+    b[(m-1)*n+m-1]="w"; b[m*n+m]="w"; b[(m-1)*n+m]="b"; b[m*n+m-1]="b";
+    const prev = R.state;
+    return { n, b: b.join(""), black: R.starter, turn: R.starter, last: -1, mv: 0, pass: null,
+      score: prev && prev.score || {host:0, guest:0}, over: false };
+  },
+  turnOf(g){ return g && !g.over ? g.turn : null; },
+  onRound(){ prevB=null; noteKey=""; },
+  bot(R){
+    const g=R.state; if(!g || g.over || g.turn!==R.role) return null;
+    const i = searchBest(g, colorOf(g,R.role), R.botLevel);
+    return i==null ? null : { i };
+  },
+  onAction(R, by, a){
+    const g = JSON.parse(JSON.stringify(R.state));
+    if(g.over || g.turn!==by) return;
+    const i = a && a.i; if(!Number.isInteger(i) || i<0 || i>=g.n*g.n) return;
+    const c = colorOf(g, by), f = flipsFor(g.b, g.n, i, c); if(!f) return;
+    const arr = g.b.split(""); arr[i]=c; for(const j of f) arr[j]=c; g.b = arr.join("");
+    g.last = i; g.mv++; g.pass = null;
+    const op = other(by), oc = colorOf(g, op);
+    if(legal(g.b,g.n,oc).length) g.turn = op;
+    else if(legal(g.b,g.n,c).length){ g.turn = by; g.pass = op; }
+    else {
+      g.over = true; const k = count(g.b), hb = colorOf(g,"host")==="b" ? k.b : k.w, gb = colorOf(g,"guest")==="b" ? k.b : k.w;
+      const w = hb>gb ? "host" : gb>hb ? "guest" : null; if(w) g.score[w]++;
+      R.setState(g);
+      R.end({ winner: w, text: "Taşlar: " + R.nameOf("host") + " " + hb + " – " + gb + " " + R.nameOf("guest") + " · Skor " + g.score.host + "–" + g.score.guest });
+      return;
+    }
+    R.setState(g);
+  },
+  render(R, el){
+    const g = R.state; if(!g) return;
+    if(prevRound!==R.round){ prevRound=R.round; prevB=null; }
+    const n=g.n, me=R.role, myC=colorOf(g,me), opC=myC==="b"?"w":"b";
+    const mine = !g.over && g.turn===me && !R.ended;
+    const k = count(g.b);
+    el.innerHTML = "";
+    const t = document.createElement("div");
+    t.className = "turn " + (mine ? "me" : "them");
+    t.textContent = g.over || R.ended ? "Oyun bitti" : mine ? "Sıra sende" : "Sıra " + R.loc(R.oppName);
+    el.appendChild(t);
+    // player chips
+    const pl = document.createElement("div"); pl.className="rv-players";
+    for(const role of [me, other(me)]){
+      const c=colorOf(g,role), p=document.createElement("div");
+      p.className="rv-p"+(!g.over && g.turn===role ? " act":"");
+      p.innerHTML='<span class="d '+c+'"></span><div style="min-width:0"><div class="nm who '+role+'"></div><div class="wins"></div></div><span class="ct">'+k[c]+'</span>';
+      p.querySelector(".nm").textContent = role===me ? "Sen" : R.oppName;
+      p.querySelector(".wins").textContent = (c==="b"?"Siyah":"Beyaz")+" · 🏆 "+g.score[role];
+      pl.appendChild(p);
+    }
+    el.appendChild(pl);
+    const bar=document.createElement("div"); bar.className="rv-bar";
+    const tot=k.b+k.w||1; bar.innerHTML='<i class="'+(myC==="b"?"bb":"ww")+'" style="width:'+(k[myC]/tot*100)+'%"></i><i class="'+(opC==="b"?"bb":"ww")+'" style="width:'+(k[opC]/tot*100)+'%"></i>';
+    el.appendChild(bar);
+    // board
+    const hints = mine ? new Set(legal(g.b,n,myC).map(m=>m.i)) : new Set();
+    const bd=document.createElement("div"); bd.className="rv-board"; bd.style.gridTemplateColumns="repeat("+n+",1fr)";
+    const lr=Math.floor(g.last/n), lc=g.last%n;
+    for(let i=0;i<n*n;i++){
+      const v=g.b[i], c=document.createElement("div");
+      c.className="rv-c"+(hints.has(i)?" hint":"")+(i===g.last?" last":"");
+      if(v!=="."){
+        const d=document.createElement("span"); d.className="d "+v;
+        if(prevB && prevB.length===g.b.length){
+          const pv=prevB[i];
+          const dist=Math.max(Math.abs(Math.floor(i/n)-lr),Math.abs(i%n-lc));
+          if(pv===".") d.classList.add("new");
+          else if(pv!==v){ d.classList.add(v==="b"?"fb":"fw"); d.style.animationDelay=(80+dist*70)+"ms"; }
+        }
+        c.appendChild(d);
+      }
+      if(hints.has(i)) c.onclick=()=>{ R.act({i}); };
+      bd.appendChild(c);
+    }
+    el.appendChild(bd);
+    prevB=g.b;
+    const note=document.createElement("div"); note.className="rv-note";
+    if(g.pass && !g.over){
+      const who = g.pass===me ? "Senin" : R.gen(R.oppName);
+      note.innerHTML = "<b>Pas:</b> ";
+      note.appendChild(document.createTextNode(who+" oynayacak yeri yok, sıra yine "+(g.turn===me?"sende":R.loc(R.oppName))+"."));
+      const key=R.round+"_"+g.mv; if(noteKey!==key){ noteKey=key; R.toast(g.pass===me ? "Oynayacak yerin yok, pas geçtin" : R.oppName+" pas geçti, yine sen oynuyorsun"); }
+    } else if(mine) note.textContent = hints.size+" olası hamle · noktalı karelere dokun";
+    else if(!g.over) note.textContent = R.oppName+" düşünüyor…";
+    el.appendChild(note);
+  }
+});
+})();
+</script>
+</body>
+</html>
