@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>Kelime Düellosu</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.kd-turn{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;padding:11px 14px;margin-bottom:10px;font-size:16px}
+.kd-turn .tm{font-variant-numeric:tabular-nums;font-weight:800;opacity:.85;flex:none}
+.opp{display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:12px}
+.opp .inf{flex:1;min-width:0}
+.opp .nm{font-weight:800;font-size:15px}
+.opp .st{font-size:13px;color:var(--mute);margin-top:2px}
+.opp .sc{font-size:13px;margin-top:4px;font-weight:700}
+.ogrid{display:grid;gap:2px;flex:none}
+.ogrid .r{display:flex;gap:2px}
+.ogrid i{width:12px;height:12px;border-radius:3px;background:#0004;border:1px solid #ffffff14;display:block}
+.ogrid i.g{background:var(--ok);border-color:transparent}
+.ogrid i.y{background:var(--warn);border-color:transparent}
+.ogrid i.b{background:#5a5080;border-color:transparent}
+.ogrid i.new{animation:pop .35s}
+.grid{display:grid;gap:6px;margin:0 auto 12px;width:max-content}
+.grow{display:flex;gap:6px}
+.grow.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.t{width:var(--tw);height:var(--tw);border-radius:11px;background:#0003;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;
+  font-weight:900;font-size:calc(var(--tw)*.52);color:var(--text);text-transform:none;user-select:none}
+.t.f{border-color:#8f84c0;animation:tap .12s}
+@keyframes tap{50%{transform:scale(1.08)}}
+.t.g{background:linear-gradient(180deg,#4fd1a5,#36b48b);border-color:transparent;color:#0d2a20}
+.t.y{background:linear-gradient(180deg,#ffd166,#f0b93d);border-color:transparent;color:#3a2a05}
+.t.b{background:#3a3358;border-color:transparent;color:#b9b0dc}
+.t.flip{animation:flip .5s ease both}
+@keyframes flip{0%{transform:rotateX(0)}50%{transform:rotateX(90deg)}100%{transform:rotateX(0)}}
+.t.pend{border-color:var(--acc2);animation:pulse 1s infinite}
+.t.win{animation:jump .5s ease both}
+@keyframes jump{40%{transform:translateY(-10px)}}
+.kb{display:flex;flex-direction:column;gap:6px;margin:0 -10px;user-select:none}
+.kr{display:flex;justify-content:center;gap:4px}
+.key{flex:1;max-width:36px;height:50px;border-radius:9px;border:0;background:#4a4170;color:var(--text);font-weight:800;font-size:17px;
+  font-family:inherit;padding:0;cursor:pointer;transition:transform .08s,background .25s}
+.key:active{transform:scale(.9)}
+.key.wide{max-width:56px;flex:1.6;font-size:15px}
+.key.ent{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#1a0f1f}
+.key.g{background:#36b48b;color:#0d2a20}
+.key.y{background:#f0b93d;color:#3a2a05}
+.key.b{background:#221c38;color:#ffffff50}
+.kb.off{opacity:.5;pointer-events:none}
+.reveal{text-align:center;margin:0 0 12px}
+.reveal .w{display:inline-flex;gap:5px}
+.reveal .w span{width:34px;height:38px;border-radius:9px;background:linear-gradient(180deg,#4fd1a5,#36b48b);color:#0d2a20;font-weight:900;font-size:20px;
+  display:flex;align-items:center;justify-content:center;animation:pop .4s both}
+.reveal small{display:block;color:var(--mute);font-size:13px;margin-bottom:6px}
+.hint{font-size:12px;color:var(--mute);text-align:center;margin:8px 0 0}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+"use strict";
+const ALPHA = "ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ";
+const ROWS = ["ERTYUIOPĞÜ", "ASDFGHJKLŞİ", "ZCVBNMÖÇ"];
+const MAX = 6;
+const up = s => String(s||"").toLocaleUpperCase("tr");
+/* answer words (common, no proper nouns) */
+const A5 = `acele olgun öksüz özgür özgün adres ahşap akşam alarm albüm alçak alıcı altın ambar anket anlam ancak araba arama arazi armut artık arıza asker aslan ayran ayrım akrep alkış aşama atlas avize aktör aktif ajans ampul arşiv astar aşırı atlet ahlak ahbap anten arena arife aroma aşure atama avans ayraç açlık akıcı alaka ahenk asılı aksak aşağı
+badem bahar bakım bakır balık balon banka banyo baraj barış basın başak batık bayan bayat bebek beden belge beyaz beyin bıçak biber bilet bilgi bilim birim bitki boğaz bomba boyun boyut bölge bölüm börek böcek bulut burun bütün büyük bıyık bavul balta basit başka batak bazen belki beşik beton bozuk burgu bütçe bağış bağlı bahçe bahis bakış bekçi besin biçim bilek birey bitiş borsa buhar buruk buzlu barut beyan bölük buzul bamya bordo bugün
+cadde cahil canlı cazip cesur cevap ceviz ceket cümle cephe ciddi ciğer coşku cilve civar cacık cezve
+çadır çakal çakıl çamur çanta çarşı çatal çayır çekiç çelik çeşit çeyiz çiçek çilek çimen çizgi çocuk çorap çorba çözüm çukur çuval çürük çıkış çınar çırak çizme çoban çağrı çalgı çavuş çehre çekim çerez çeşme çevik çevre çinko çörek çubuk
+dalga damat damla darbe davet davul deniz deney derin devir devam deyim dikiş dilek direk diyet doğal doğru doğum dolap dolar dönem döner dudak duman durak duvar duygu düdük düğme düğün dünya dürüm düşük düzen daire dakik damga demir dergi derya desen deste detay devre dikey divan diyar dolgu dolma donuk dosya duruş düşüş durum dişçi diken dokuz damar
+ekmek ekran eksen eksik elmas emzik engel erkek erken esnaf esnek eşarp evcil evlat evrak evren eylem ezber eleme enfes engin enlem erzak esmer evrim emlak eylül
+fakir falcı fayda fener fidan fikir filiz firma fiyat fizik fırın final fişek fırça fakat figür fosil fazla forum
+garaj garip gazoz gelin genel gidiş giriş gitar giysi gizli gölge gönül görev görüş göbek güneş güzel güreş gümüş günah gurur gübre güçlü gülüş güven galip gamze geçit geçiş gelir gerek giyim görgü güveç geyik gözcü gözde göğüs geniş goril
+hafta hakem halat halka hamam hamur hanım hasta havlu havuç havuz hayal hayat hazır hedef hekim helva hemen hesap heves hindi hırka horoz hoşaf hukuk huzur hücre hacim halay hamal hamle hasat hayır haber hepsi hızlı hurma hüzün hamsi hasır hafif
+ırmak ıslak ıssız ısrar
+iddia ifade ikram iklim ilham imkan inanç incir insan irade istek işlem ibrik idman ikili ilmek irmik ispat iştah iyice iplik idare ileri içeri
+jeton jilet
+kabak kablo kabuk kadeh kadın kafes kağıt kahve kalem kalıp kanat kanun kapak karar karga karın kasap kaşık kavak kavga kavun kayak kayık kazak kazan kebap kekik keman kemer kenar kepçe kesik kibar kiler kilim kilit kimya kiraz kitap kolay konak konuk konum korku koyun kömür köpek köprü kumaş kulak kulüp kuşak kutup kuzen kuzey kürek küçük kıyma kırık kışla kızak kazma kabin kader kadro kalın kanal kanca kasım kaşar katkı kaygı kayıp kayıt kazık kemik keşif keyif kılıç kısım kıvam kızıl klima kombi komik komşu kopya korna koşul köfte kural kurum kuruş kuşku külah kürsü kütle kütük kalfa kaban kargo karne kucak küvet koala katır kirpi kolye krema kredi kümes
+lakap lamba liman limon liste lokma lokum lider layık levha lisan lodos lazım
+makas manav marka masal maske melek merak mesaj metin metre meyve mısır midye mimar minik misal mizah model moral motor mutlu müdür mühür müzik macun madde makam maket marul medya mekan metal mezun miras müjde mantı memur martı modem
+nadir nakit nakış narin nazik nehir nefes nesil nesne neden nikah nişan nokta nüfus nabız nasıl nazar nemli niyet nöbet nezle
+okuma omlet orman ortak ortam olası opera organ
+ödeme ölçek ölçüm örnek özlem önder önlem ördek öğlen
+pabuç palto pamuk panik parça parti pasta pazar perde peşin petek pilav pilot pipet plaka polis posta pudra paket panda pasaj pense peruk pınar poşet pembe pompa
+radyo rakam rakip rampa rapor resim rekor roman rozet rahat ranza refah rende ritim robot rutin reçel
+sabah sabır sabun sahil sahne sakal sakin salça salon sanat saray satış sayfa sayaç seçim sehpa sekiz selam sepet serin sergi sevgi seyir sıcak sıfır sınav sınıf sınır sihir silah simit sinek sirke siyah soğan sokak soluk sonuç sorun soyut sucuk süreç sahte saksı saman satır savaş saygı sebep sebze sefer sivil sivri sofra somun sonra sorgu söğüt subay sunum susam sakız saçma sabit sadık sanal soğuk susuz sevda salep salam sosis sumak serçe serum
+şahin şapka şarap şarkı şehir şeker şerit şimdi şoför şubat şükür şekil şeref şifre şilte şirin şölen şüphe şurup şafak
+tabak tablo tahıl tahta takım takip taksi talep tamir tarak tarla tarih tarif tatil tatlı tavan tavla tavuk tekne telaş temel temiz tempo tepsi terzi tesis teyze tıraş tilki tohum torba tuğla tuzak tuzlu tünel tüfek türkü tütün tahin takas talih tamam tanık tanım taşıt tavır tekme tepki terim tetik titiz topuk torun tuhaf tulum turşu turta tutar tutku tutum tütsü tüzük turna
+uyarı uygun uzman unvan utanç uğraş unsur uyruk
+ücret üçgen üstün üzgün
+vagon vakit vakıf valiz vapur vatan vergi villa vuruş vücut vahşi vekil verim video viraj vişne vaşak
+yakın yarış yasak yatak yavru yayla yazar yelek yemek yeşil yetki yılan yiğit yorum yosun yufka yüzük yüzey yayın yağış yağlı yakıt yalan yamaç yanak yanıt yarım yaşam yatay yavaş yazım yedek yemin yenge yerel yığın yıkım yirmi yoğun yokuş yolcu yonca yudum yürek yaşlı yarın yunus
+zafer zaman zarar zehir zemin zihin zurna zarif zebra`;
+/* extra words accepted as guesses */
+const X5 = `almak atmak açmak içmek demek olmak etmek ezmek aşmak uçmak inmek itmek öpmek örmek ayrık bayır bilye harem hapis helal hilal hakim inkar ilave ihale ithal üslup üstat ünite ünlem uçucu yamuk yazık yemiş yenik yetim yıkık yüklü yüzme yüzde yazma yapım yasal yarar yumak yaban zalim zorlu zaten ziyan zorba vakum varil vasıf vasat virüs vites vezir tuval türev tutam topaç tokat tıkaç telve tekel tesir sitem sicim sicil sapan sargı sancı sanki sazan sedye sahan saçak sayım soyad süslü süper reyon rehin resmi peron prens payda plaza pürüz otlak otçul nefis nimet nüans lüfer lüzum likör lonca mazot mecaz mesai mezar mizaç mobil makul mumya kalça kapan kaput kavis kıdem kısır kıyas kirli köklü kumru kurul kutlu külçe künye kolon gazel gözlü hatır hüner harap fular folyo felek cebir çalım çarık çıkar çoğul döşek dalış ahize aksan aslen elbet etken etkin eskiz nisan mayıs bizon mamut sülün doğan roket teras kesir polen ladin selvi havza kumul tunik cüppe urgan saban günce kumar akort aktar atari bando kolej sedir sekme sözlü gelen giden kalan benim senin onlar bizim sizin bunun şunun hangi kimse niçin çünkü hatta yahut ikisi`;
+const A6 = `adalet akraba amatör anason ajanda bakkal bayrak başlık bencil benzin berber bilinç bodrum boşluk bozkır bulgur bülten baykuş cennet cımbız cüzdan cenaze cerrah cetvel çakmak çapraz çatlak çıplak çiftçi çiğdem çeltik çılgın çöplük dalgın dargın defter destan dikkat dolmuş dörtlü dürbün duyuru efsane eğitim emanet enerji etiket eyalet fıstık fincan fiyonk futbol fındık feryat gerçek gezgin gofret gömlek gözlük gündem günlük göçmen gözlem gayret hançer hatıra hikaye hırsız hizmet hasret hayran hazine hendek hortum hostes huysuz hayvan ızgara iskele inşaat iyilik ikinci inatçı işaret itiraz jambon jakuzi kalkan kamyon kanepe kardeş koltuk körfez kibrit kelime kalıcı karpuz karton kaynak kudret kulübe kurşun kültür kızgın kaplan kartal kapsül kavram kazanç lahana lastik lezzet lavabo mağara makine mangal mandal mektup mercek modern mucize mutfak mızrak minder mantar mermer mecbur meclis mendil mercan mesafe meslek meydan miğfer mutlak nankör numara normal nergis nalbur onarım orkide oturum otoban otobüs parfüm patron pekmez pervaz peynir pirinç pişman pratik pusula pahalı parlak parsel patika peçete pergel petrol piyano ressam rehber rıhtım rüzgar reçete reklam ruhsat sağlık sandal servis sinema sistem sözlük sünger süzgeç salata salkım sandık satıcı sevinç sinyal sohbet sözcük sağlam şalgam şamdan şanslı şenlik şerbet şimşek şirket şömine takvim tavşan tahmin tampon tandır tarçın taslak tedbir tekrar tembel temsil terlik teslim tespit tezgah timsah tomruk toynak tırnak tırtıl toprak toptan toplam uçurum ulaşım uzantı üretim varlık vazife vicdan virgül vitrin yağmur yaprak yastık yelken yengeç yıldız yorgan yoğurt yumruk yazlık yalnız yöntem yüzyıl zambak zengin zeytin zincir zümrüt zıpkın zeybek altmış yetmiş seksen doksan dirsek parmak kirpik böbrek doktor avukat garson eczacı kuaför boyacı sporcu oyuncu kapıcı elbise kravat papyon pijama şalvar tişört balkon musluk abajur paspas tablet kamera kavşak trafik harita market eczane kumsal kasaba sümbül kaktüs köknar akasya volkan kanyon şelale civciv sincap porsuk maymun balina zürafa jaguar ceylan keklik leylek kunduz ananas kayısı pırasa erişte künefe sütlaç revani sahlep safran kimyon kaymak kraker demlik bardak sürahi termos matkap tırmık tırpan çardak öpücük hediye mesele başarı çirkin yüksek korkak cömert dürüst yorgun uykulu düşman sessiz devlet millet fatura klavye oklava merkez yukarı dışarı ikindi yapboz bandaj merhem temmuz aralık dakika saniye mevsim enişte baldız ağabey`;
+function clean(s, n){ const set=new Set(); s.split(/\s+/).forEach(w=>{ w=up(w); if(w.length===n && [...w].every(c=>ALPHA.includes(c))) set.add(w); }); return [...set]; }
+const ANS = { 5: clean(A5,5), 6: clean(A6,6) };
+const DICT = { 5: new Set(ANS[5].concat(clean(X5,5))), 6: new Set(ANS[6]) };
+
+function fb(gs, an){
+  const n=an.length, r=Array(n).fill("b"), cnt={};
+  for(let i=0;i<n;i++){ if(gs[i]===an[i]) r[i]="g"; else cnt[an[i]]=(cnt[an[i]]||0)+1; }
+  for(let i=0;i<n;i++) if(r[i]!=="g" && cnt[gs[i]]>0){ r[i]="y"; cnt[gs[i]]--; }
+  return r.join("");
+}
+const clone = o => JSON.parse(JSON.stringify(o));
+const rnd = a => a[Math.floor(Math.random()*a.length)];
+function el(t,c,x){ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; }
+function mmss(ms){ const s=Math.max(0,Math.floor(ms/1000)); return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); }
+function recent(){ try{ return JSON.parse(localStorage.getItem("kd_recent")||"[]"); }catch(e){ return []; } }
+
+let RR=null;
+let L = { cur:"", armed:null, pendAt:0, shake:0, seen:-1, start:Date.now(), endAt:0, oppSeen:0 };
+
+/* who wins? returns "host"|"guest"|"draw"|null (still playing) */
+function verdict(g){
+  const d=g.done;
+  for(const a of ["host","guest"]){
+    const b=a==="host"?"guest":"host";
+    if(d[a] && d[a].ok){
+      if(d[b] && d[b].ok) return d[a].n<d[b].n || (d[a].n===d[b].n && d[a].t<=d[b].t) ? a : b;
+      if(d[b] && !d[b].ok) return a;
+      if(g.rows[b].length+1 >= d[a].n) return a;   // b can no longer do better
+    }
+  }
+  if(d.host && d.guest && !d.host.ok && !d.guest.ok) return "draw";
+  return null;
+}
+
+function submit(R){
+  const g=R.state; if(!g || g.word || g.done[R.role]) return;
+  const n=g.n, rows=g.rows[R.role];
+  if(L.cur.length<n){ L.shake=Date.now(); R.toast("Kelime "+n+" harfli olmalı"); R.render(); return; }
+  if(!DICT[n].has(L.cur) && L.armed!==L.cur){ L.armed=L.cur; L.shake=Date.now(); R.toast("Listede yok · emin misin? Tekrar ↵"); R.render(); return; }
+  if(!R.isHost && !R.connected){ R.toast("Bağlantı bekleniyor…"); return; }
+  const mine=R.store.get("gs",[]).slice(0,rows.length); const k=rows.length;
+  mine[k]=L.cur; R.store.set("gs",mine); L.pendAt=Date.now(); L.cur=""; L.armed=null;
+  R.act({ t:"g", k, w:mine[k] });
+  R.render();
+}
+function press(R, k){
+  const g=R.state; if(!g || g.word || g.done[R.role]) return;
+  if(R.store.get("gs",[]).length>g.rows[R.role].length) return;   // waiting for colours
+  if(k==="↵") return submit(R);
+  if(k==="⌫") L.cur=L.cur.slice(0,-1);
+  else if(L.cur.length<g.n) L.cur+=k;
+  L.armed=null; R.render();
+}
+document.addEventListener("keydown", e=>{
+  if(!RR || !RR.state || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(e.target && e.target.tagName==="INPUT") return;
+  if(e.key==="Enter"){ e.preventDefault(); press(RR,"↵"); }
+  else if(e.key==="Backspace"){ e.preventDefault(); press(RR,"⌫"); }
+  else if(e.key.length===1){ const c=up(e.key); if(ALPHA.includes(c)) press(RR,c); }
+});
+setInterval(()=>{ const t=document.getElementById("kdTime"); if(t && RR && RR.state && !RR.state.word && !RR.state.done[RR.role]) t.textContent="⏱ "+mmss(Date.now()-L.start);
+  if(RR && RR.state && L.pendAt && Date.now()-L.pendAt>7000){ const g=RR.state, m=RR.store.get("gs",[]); if(m.length>g.rows[RR.role].length){ RR.store.set("gs", m.slice(0,g.rows[RR.role].length)); L.pendAt=0; RR.toast("Tahmin gönderilemedi, tekrar dene"); RR.render(); } }
+}, 1000);
+
+/* robot helpers */
+function consistent(w, gs, rows){ for(let i=0;i<rows.length;i++){ if(!gs[i] || fb(gs[i], w)!==rows[i]) return false; } return true; }
+function bestSplit(cands){
+  const sample = cands.length>60 ? Array.from({length:60},()=>rnd(cands)) : cands;
+  const ref = cands.length>250 ? Array.from({length:250},()=>rnd(cands)) : cands;
+  let best=sample[0], bs=-1;
+  for(const w of sample){ const seen=new Set(); for(const c of ref) seen.add(fb(w,c)); const s=seen.size+(cands.includes(w)?.5:0); if(s>bs){ bs=s; best=w; } }
+  return best;
+}
+
+Room.mount({
+  id: "kelime",
+  title: "Kelime Düellosu",
+  icon: "🔤",
+  tagline: "Aynı gizli kelime, iki oyuncu. Kim daha az denemede bulacak?",
+  rules: [
+    "İkiniz de aynı gizli kelimeyi aynı anda, kendi telefonunuzda 6 denemede bulmaya çalışırsınız.",
+    "Yeşil: harf doğru yerde. Sarı: harf kelimede var ama başka yerde. Gri: harf kelimede yok.",
+    "Rakibinin sadece renklerini görürsün, harflerini görmezsin.",
+    "Daha az denemede bulan kazanır; deneme sayısı eşitse önce bulan kazanır.",
+    "Listede olmayan bir kelimeyi denemek için ↵ tuşuna iki kez bas."
+  ],
+  setup: [{ key:"n", label:"Kelime uzunluğu", choices:[[5,"5 harf"],[6,"6 harf"]], def:5 }],
+  init(R){
+    const n = R.settings.n===6 ? 6 : 5, prev=R.state;
+    let rec=recent(), w=null;
+    for(let t=0;t<40;t++){ w=rnd(ANS[n]); if(!rec.includes(w)) break; }
+    rec.push(w); try{ localStorage.setItem("kd_recent", JSON.stringify(rec.slice(-120))); }catch(e){}
+    R.store.set("ans", w);
+    return { n, rows:{host:[],guest:[]}, done:{host:null,guest:null}, t0:Date.now(), word:null, win:null,
+      score: prev && prev.score || {host:0,guest:0} };
+  },
+  onRound(){ L = { cur:"", armed:null, pendAt:0, shake:0, seen:-1, start:Date.now(), endAt:0, oppSeen:0 }; },
+  onAction(R, by, a){
+    const g=clone(R.state); if(!a || a.t!=="g" || g.word || g.done[by]) return;
+    const w=up(a.w), rows=g.rows[by];
+    if(a.k!==rows.length || rows.length>=MAX || w.length!==g.n || ![...w].every(c=>ALPHA.includes(c))) return;
+    const ans=R.store.get("ans", null); if(!ans){ R.toast("Gizli kelime bu telefonda bulunamadı"); return; }
+    const f=fb(w, ans); rows.push(f);
+    if(f===("g".repeat(g.n))) g.done[by]={ ok:1, n:rows.length, t:Date.now()-g.t0 };
+    else if(rows.length>=MAX) g.done[by]={ ok:0 };
+    const v=verdict(g);
+    if(v){
+      g.word=ans; g.win=v==="draw"?null:v; if(g.win) g.score[g.win]++;
+      R.setState(g);
+      const d=g.done, part=r=> R.nameOf(r)+" "+(d[r]&&d[r].ok ? d[r].n+". denemede" : d[r] ? "bulamadı" : "yetişemedi");
+      R.end({ winner:g.win, text:"Kelime: "+ans+" · "+part("host")+", "+part("guest")+" · Skor "+g.score.host+"–"+g.score.guest });
+      return;
+    }
+    R.setState(g);
+  },
+  bot(R){
+    const g=R.state; if(!g || g.word || g.done.guest) return null;
+    const rows=g.rows.guest, mine=R.store.get("gs",[]);
+    if(mine.length>rows.length){ if(Date.now()-R.store.get("at",0)>7000) R.store.set("gs", mine.slice(0,rows.length)); return null; }
+    const lvl=R.botLevel, now=Date.now();
+    const next=R.store.get("next", 0);
+    const delay = () => (lvl==="kolay" ? 15000+Math.random()*9000 : lvl==="zor" ? 7000+Math.random()*5000 : 10000+Math.random()*7000);
+    if(!next){ R.store.set("next", now+delay()*.6); return null; }
+    if(now<next) return null;
+    const pool=ANS[g.n]; let w;
+    if(lvl==="kolay"){
+      const last=rows.length-1;
+      const c = last<0 ? pool : pool.filter(x=>fb(mine[last], x)===rows[last]);
+      w = Math.random()<.3 || !c.length ? rnd(pool) : rnd(c);
+    } else {
+      const c=pool.filter(x=>consistent(x, mine, rows));
+      w = !c.length ? rnd(pool) : lvl==="zor" ? (c.length<=2 ? c[0] : bestSplit(c)) : rnd(c);
+    }
+    mine[rows.length]=w; R.store.set("gs", mine); R.store.set("at", now); R.store.set("next", now+delay());
+    return { t:"g", k:rows.length, w };
+  },
+  render(R, root){
+    RR=R; const g=R.state; if(!g) return;
+    const me=R.role, op=R.other, n=g.n, rows=g.rows[me], over=!!g.word;
+    let mine=R.store.get("gs",[]);
+    const pending = mine.length>rows.length && !over;
+    if(!pending) L.pendAt=0;
+    root.innerHTML="";
+    const dm=g.done[me], dO=g.done[op];
+    // banner
+    let txt, cls="me";
+    if(over){ cls="them"; txt = g.win===me ? "Kazandın! 🎉" : g.win ? R.oppName+" kazandı" : "Berabere"; }
+    else if(dm && dm.ok){ cls="them"; txt="Buldun! "+dm.n+". deneme · "+R.oppName+" bekleniyor"; }
+    else if(dm){ cls="them"; txt="Hakların bitti · "+R.oppName+" bekleniyor"; }
+    else if(dO && dO.ok){ txt = dO.n-1>rows.length ? R.oppName+" "+dO.n+". denemede buldu! Kazanmak için "+(dO.n-1)+" denemede bul" : R.oppName+" buldu!"; }
+    else txt = pending ? "Kontrol ediliyor…" : "Kelimeyi bul! ("+(rows.length+1)+"/"+MAX+")";
+    const tb=el("div","turn kd-turn "+cls); tb.appendChild(el("span",null,txt));
+    if(!over && !dm){ const tm=el("span","tm","⏱ "+mmss(Date.now()-L.start)); tm.id="kdTime"; tb.appendChild(tm); }
+    root.appendChild(tb);
+    // opponent card
+    const oc=el("div","card opp"), inf=el("div","inf");
+    inf.appendChild(el("div","nm who "+op, R.oppName));
+    const orows=g.rows[op];
+    inf.appendChild(el("div","st", dO ? (dO.ok ? "✅ "+dO.n+". denemede buldu" : "❌ Bulamadı") : orows.length ? orows.length+". denemeyi yaptı" : "Düşünüyor…"));
+    const sc=el("div","sc"); sc.innerHTML="";
+    const s1=el("span","who host",R.nameOf("host")+" "+g.score.host), s2=el("span","who guest",g.score.guest+" "+R.nameOf("guest"));
+    sc.append(s1, document.createTextNode(" – "), s2); inf.appendChild(sc);
+    const mg=el("div","ogrid");
+    for(let i=0;i<MAX;i++){ const r=el("div","r"); for(let j=0;j<n;j++){ const c=el("i", orows[i] ? orows[i][j]+(i>=L.oppSeen?" new":"") : ""); r.appendChild(c); } mg.appendChild(r); }
+    L.oppSeen=orows.length;
+    oc.append(inf, mg); root.appendChild(oc);
+    // reveal
+    if(over){ const rv=el("div","reveal"); rv.appendChild(el("small",null,"Gizli kelime")); const w=el("div","w");
+      [...g.word].forEach((c,i)=>{ const s=el("span",null,c); s.style.animationDelay=(i*.08)+"s"; w.appendChild(s); }); rv.appendChild(w); root.appendChild(rv); }
+    // grid
+    const tw = n===6 ? 46 : 52;
+    const gd=el("div","grid"); gd.style.setProperty("--tw", tw+"px");
+    const fresh = L.seen<0 ? -1 : L.seen;
+    for(let i=0;i<MAX;i++){
+      const r=el("div","grow");
+      let letters="", cols=null, extra="";
+      if(i<rows.length){ letters=mine[i]||"?".repeat(n); cols=rows[i]; }
+      else if(i===rows.length && pending){ letters=mine[i]; extra=" pend"; }
+      else if(i===rows.length && !dm && !over){ letters=L.cur; extra=" f"; if(Date.now()-L.shake<500) r.classList.add("shake"); }
+      for(let j=0;j<n;j++){
+        const ch=letters[j]||"";
+        const t=el("div","t"+(cols ? " "+cols[j] : ch ? extra : ""), ch==="?" ? "" : ch);
+        if(cols && fresh>=0 && i>=fresh){ t.classList.add("flip"); t.style.animationDelay=(j*.12)+"s"; }
+        if(cols && cols===("g".repeat(n)) && fresh>=0 && i>=fresh){ t.classList.add("win"); t.style.animationDelay=(j*.12+.5)+"s"; }
+        r.appendChild(t);
+      }
+      gd.appendChild(r);
+    }
+    L.seen=rows.length;
+    root.appendChild(gd);
+    // keyboard
+    const st={}; const rank={g:3,y:2,b:1};
+    rows.forEach((f,i)=>{ const w=mine[i]; if(!w) return; for(let j=0;j<n;j++){ const c=w[j], v=f[j]; if(!st[c] || rank[v]>rank[st[c]]) st[c]=v; } });
+    const kb=el("div","kb"+(over||dm||pending?" off":""));
+    ROWS.forEach((row,ri)=>{ const kr=el("div","kr");
+      const keys=row.split(""); if(ri===2){ keys.unshift("↵"); keys.push("⌫"); }
+      keys.forEach(k=>{ const b=el("button","key"+(k==="↵"?" wide ent":k==="⌫"?" wide":"")+(st[k]?" "+st[k]:""), k);
+        b.onclick=()=>press(R,k); kr.appendChild(b); });
+      kb.appendChild(kr); });
+    root.appendChild(kb);
+    if(!over && !dm) root.appendChild(el("p","hint", "Daha az denemede bulan kazanır · eşitlikte önce bulan"));
+  }
+});
+})();
+</script>
+</body>
+</html>

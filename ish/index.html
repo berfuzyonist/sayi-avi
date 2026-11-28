@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#120f1f">
+<title>İsim Şehir Hayvan</title>
+<link rel="stylesheet" href="../common/ui.css">
+<style>
+.head{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.letter{width:74px;height:74px;flex:none;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:900;color:#1a0f1f;
+  background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:0 8px 24px #ff6f9155}
+.letter.roll{animation:wob .18s infinite}
+.letter.land{animation:land .5s}
+@keyframes wob{50%{transform:rotate(-6deg) scale(.95)}}
+@keyframes land{0%{transform:scale(1.5)}60%{transform:scale(.9)}100%{transform:scale(1)}}
+.hinfo{flex:1;min-width:0}
+.hinfo .tur{font-size:13px;color:var(--mute);font-weight:700}
+.hinfo .big{font-size:20px;font-weight:900;margin:2px 0 6px}
+.bar{height:8px;border-radius:99px;background:#0004;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--acc2));border-radius:99px;transition:width 1s linear}
+.bar.low i{background:linear-gradient(90deg,#ff5a5a,var(--acc))}
+.secs{font-variant-numeric:tabular-nums;font-weight:800}
+.frm .fld{display:flex;align-items:center;gap:10px;margin-bottom:9px}
+.frm .fld:last-child{margin-bottom:0}
+.frm .cl{width:82px;flex:none;font-weight:800;font-size:14px;color:var(--mute)}
+.frm input{flex:1;min-width:0;background:#0003;border:1px solid var(--line);color:var(--text);border-radius:12px;padding:12px;font-size:17px;outline:none;font-family:inherit}
+.frm input:focus{border-color:var(--acc)}
+.frm input.okk{border-color:#4fd1a588}
+.frm input.bad{border-color:#ff6f9188}
+.frm input:disabled{opacity:.55}
+.opp{font-size:14px;color:var(--mute);text-align:center;margin:10px 0 0}
+.opp b{color:var(--text)}
+.rv .row2{display:grid;grid-template-columns:70px 1fr 1fr;gap:8px;align-items:stretch;margin-bottom:8px}
+.rv .hdr{font-size:12px;font-weight:800;color:var(--mute);margin-bottom:6px}
+.rv .cat{font-size:13px;font-weight:800;color:var(--mute);display:flex;align-items:center}
+.ans{position:relative;border-radius:12px;background:#0003;border:1px solid var(--line);padding:9px 10px 9px;min-height:44px;font-weight:700;font-size:15px;
+  word-break:break-word;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ans .p{flex:none;font-size:12px;font-weight:900;border-radius:99px;padding:2px 7px;background:#0005}
+.ans.p10 .p{background:var(--ok);color:#0d2a20}
+.ans.p5 .p{background:var(--warn);color:#3a2a05}
+.ans.p0 .p{background:#0005;color:var(--mute)}
+.ans.empty{color:var(--mute);font-weight:500;font-style:italic}
+.ans.rej .w{text-decoration:line-through;color:#ff9db3}
+.ans.tap{cursor:pointer;border-style:dashed;border-color:#8f84c0}
+.ans.tap:active{transform:scale(.97)}
+.ans.me{border-color:#ff6f9144}.ans.them{border-color:#5fb8ff44}
+.ans.tap.them{border-color:#5fb8ffaa}
+.totals{display:flex;justify-content:space-around;text-align:center;margin:6px 0 2px}
+.totals div{font-size:13px;color:var(--mute)}
+.totals b{display:block;font-size:26px;color:var(--text)}
+.totals small{color:var(--ok);font-weight:800}
+.note{font-size:13px;color:var(--mute);text-align:center;margin:6px 0 0}
+.wait{text-align:center;padding:24px}
+.wait .pen{font-size:46px;display:inline-block;animation:wob .5s infinite}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="room"></div><div id="game"></div></div>
+<script src="../common/mqtt.min.js"></script>
+<script src="../common/room.js"></script>
+<script>
+(() => {
+"use strict";
+const CATS = [["İsim","👤"],["Şehir","🏙️"],["Hayvan","🐾"],["Bitki","🌿"],["Eşya","🧸"],["Ülke","🌍"]];
+const LETTERS = "ABCÇDEFGHİKLMNOPRSŞTUVYZ";
+const INTRO = 2600;
+const up = s => String(s||"").trim().replace(/\s+/g," ").toLocaleUpperCase("tr");
+const fold = s => up(s).replace(/Ç/g,"C").replace(/Ğ/g,"G").replace(/[Iİ]/g,"I").replace(/Ö/g,"O").replace(/Ş/g,"S").replace(/Ü/g,"U").replace(/Â/g,"A").replace(/Î/g,"I").replace(/Û/g,"U");
+const clip = s => String(s||"").replace(/\s+/g," ").trim().slice(0,24);
+const clone = o => JSON.parse(JSON.stringify(o));
+const rnd = a => a[Math.floor(Math.random()*a.length)];
+const other = r => r==="host" ? "guest" : "host";
+function el(t,c,x){ const e=document.createElement(t); if(c) e.className=c; if(x!=null) e.textContent=x; return e; }
+function starts(s, L){ const u=up(s); if(!u) return false; return u[0]===L || (L==="İ" && u[0]==="I"); }
+
+/* robot vocabulary: category -> "letter:word,word|…" */
+const BOTW = [
+ "A:Ali,Ayşe,Ahmet,Aslı,Ayten|B:Burak,Buse,Berk,Betül|C:Cem,Ceren,Cansu,Cemal|Ç:Çağla,Çağrı,Çetin,Çiğdem|D:Deniz,Derya,Doğan,Dilek|E:Emre,Elif,Ece,Erkan|F:Fatma,Furkan,Fatih,Feyza|G:Gamze,Gökhan,Gül,Gizem|H:Hakan,Hande,Hasan,Hülya|İ:İrem,İsmail,İlker,İpek|K:Kemal,Kübra,Kaan,Kerem|L:Leyla,Levent,Lale,Lütfi|M:Mehmet,Merve,Murat,Melek|N:Nur,Nihat,Nazlı,Necla|O:Onur,Oya,Oğuz,Orhan|P:Pınar,Pelin,Polat,Perihan|R:Recep,Rabia,Rıza,Reyhan|S:Selin,Serkan,Sinan,Seda|Ş:Şule,Şükrü,Şeyma,Şahin|T:Tuba,Tolga,Tuncay,Tuğba|U:Uğur,Umut,Ufuk,Utku|V:Veli,Volkan,Vildan,Vedat|Y:Yusuf,Yasemin,Yavuz,Yeliz|Z:Zeynep,Zeki,Zehra,Zafer",
+ "A:Ankara,Antalya,Adana,Aydın,Amasya,Artvin|B:Bursa,Bolu,Balıkesir,Batman,Bitlis,Bartın|C:Cenevre,Cidde|Ç:Çorum,Çanakkale,Çankırı|D:Denizli,Diyarbakır,Düzce|E:Edirne,Elazığ,Erzurum,Erzincan,Eskişehir|F:Floransa,Frankfurt|G:Giresun,Gaziantep,Gümüşhane|H:Hatay,Hakkari,Hamburg|İ:İstanbul,İzmir|K:Konya,Kayseri,Kars,Kastamonu,Kocaeli|L:Londra,Lizbon,Lefkoşa|M:Malatya,Mardin,Muğla,Manisa,Mersin|N:Nevşehir,Niğde|O:Ordu,Osmaniye|P:Paris,Prag|R:Rize,Roma|S:Samsun,Sivas,Sinop,Siirt,Sakarya|Ş:Şanlıurfa,Şırnak|T:Trabzon,Tokat,Tekirdağ,Tunceli|U:Uşak|V:Van,Viyana|Y:Yozgat,Yalova|Z:Zonguldak",
+ "A:Aslan,Ayı,Arı,At,Akrep|B:Balık,Baykuş,Böcek,Balina|C:Ceylan,Civciv|Ç:Çakal,Çekirge,Çita|D:Deve,Dana,Doğan|E:Eşek,Engerek|F:Fil,Fare,Flamingo,Fok|G:Geyik,Goril,Güvercin,Gergedan|H:Horoz,Hindi,Hamsi|İ:İnek,İstakoz,İguana|K:Kedi,Köpek,Kartal,Koyun,Kaplan|L:Leylek,Levrek,Lama|M:Maymun,Martı,Midye|N:Narval|O:Orangutan,Okapi,Oğlak|P:Papağan,Panda,Penguen,Pire|R:Rakun,Ren geyiği|S:Sincap,Serçe,Sinek,Salyangoz|Ş:Şahin,Şempanze|T:Tavşan,Tilki,Tavuk,Timsah|U:Uğurböceği,Uskumru|V:Vaşak,Vatoz|Y:Yılan,Yunus,Yengeç|Z:Zebra,Zürafa",
+ "A:Ayva,Armut,Ananas,Ayçiçeği|B:Biber,Badem,Begonya,Bamya|C:Ceviz,Civanperçemi|Ç:Çam,Çilek,Çınar,Çiğdem|D:Defne,Dut,Domates|E:Elma,Erik,Enginar|F:Fasulye,Fındık,Fesleğen|G:Gül,Greyfurt,Gelincik|H:Havuç,Hurma,Hanımeli|İ:İncir,İğde|K:Kiraz,Kavak,Karanfil,Kayısı|L:Lale,Limon,Lahana|M:Menekşe,Mısır,Muz|N:Nane,Nar,Nergis|O:Orkide,Ortanca|P:Papatya,Pırasa,Portakal|R:Roka,Reyhan|S:Sardunya,Soğan,Sümbül|Ş:Şeftali,Şebboy|T:Turp,Tere,Turunç|V:Vişne,Vanilya|Y:Yonca,Yasemin,Yaban mersini|Z:Zambak,Zeytin",
+ "A:Ayna,Askı,Anahtar|B:Bardak,Bavul,Battaniye|C:Cetvel,Cüzdan,Ceket|Ç:Çanta,Çatal,Çekiç|D:Dolap,Defter,Düdük|E:Eldiven,Etajer,Elbise|F:Fincan,Fırça,Fener|G:Gözlük,Gömlek,Gitar|H:Halı,Havlu,Hırka|İ:İğne,İplik,İskemle|K:Kalem,Kaşık,Kitap,Koltuk|L:Lamba,Leğen|M:Masa,Makas,Minder|N:Nevresim,Nalın|O:Oklava,Oyuncak|P:Perde,Priz,Pense|R:Radyo,Rende|S:Sandalye,Silgi,Saat|Ş:Şemsiye,Şapka,Şişe|T:Tabak,Tava,Tarak,Tencere|U:Ukulele,Uçurtma|V:Vazo,Valiz,Vida|Y:Yastık,Yorgan,Yüzük|Z:Zil,Zarf,Zımba",
+ "A:Almanya,Avusturya,Arjantin,Azerbaycan|B:Belçika,Brezilya,Bulgaristan|C:Cezayir,Cibuti|Ç:Çin,Çekya,Çad|D:Danimarka,Dominik|E:Ekvador,Endonezya,Estonya,Etiyopya|F:Fransa,Finlandiya,Filipinler|G:Gürcistan,Gana,Gabon|H:Hollanda,Hindistan,Hırvatistan|İ:İtalya,İspanya,İran,İngiltere,İsveç|K:Kanada,Katar,Kenya,Kolombiya|L:Lübnan,Libya,Letonya|M:Mısır,Meksika,Macaristan|N:Norveç,Nijerya,Nepal|P:Portekiz,Polonya,Pakistan,Peru|R:Romanya,Rusya,Ruanda|S:Suriye,Sırbistan,Somali|Ş:Şili|T:Türkiye,Tunus,Tayland|U:Ukrayna,Uganda,Uruguay|V:Vietnam,Venezuela,Vatikan|Y:Yunanistan,Yemen|Z:Zambiya,Zimbabve"
+].map(s=>{ const o={}; s.split("|").forEach(p=>{ const [k,v]=p.split(":"); o[k]=v.split(","); }); return o; });
+
+function nc(g){ return g.nc; }
+function valid(g, who, i){ const a=g.ans[who]; return !!a && starts(a[i], g.letter) && !(g.rej[who] && g.rej[who][i]); }
+function points(g){
+  const r={host:[],guest:[]};
+  for(let i=0;i<g.nc;i++){
+    const h=valid(g,"host",i), q=valid(g,"guest",i);
+    if(h && q){ const same=fold(g.ans.host[i])===fold(g.ans.guest[i]); r.host[i]=r.guest[i]=same?5:10; }
+    else { r.host[i]=h?10:0; r.guest[i]=q?10:0; }
+  }
+  return r;
+}
+const sum = a => a.reduce((x,y)=>x+y,0);
+function newTur(g){
+  g.tur++; const av=LETTERS.split("").filter(c=>!g.used.includes(c)); g.letter=rnd(av); g.used.push(g.letter);
+  g.phase="play"; g.ans={host:null,guest:null}; g.rej={host:[],guest:[]}; g.ok={host:0,guest:0}; g.stop=null;
+  g.id=Math.random().toString(36).slice(2,8); return g;
+}
+
+let RR=null;
+let L = { built:null, sentAt:0, oppCnt:{}, lastCnt:-1, rollT:null, warned:null };
+function vals(R, g){ return R.store.get("v_"+g.id, Array(g.nc).fill("")); }
+function startOf(R, g){ let s=R.store.get("st_"+g.id, 0); if(!s){ s=Date.now(); R.store.set("st_"+g.id, s); } return s; }
+function leftMs(R, g){ return startOf(R,g)+INTRO+g.dur*1000-Date.now(); }
+
+function stopNow(R, by, theirs){
+  const g=clone(R.state); if(g.phase!=="play") return;
+  g.phase="review"; g.stop=by;
+  g.ans.host = vals(R, g).map(clip);
+  if(by==="guest" && Array.isArray(theirs)) g.ans.guest = theirs.slice(0,g.nc).map(clip).concat(Array(g.nc).fill("")).slice(0,g.nc);
+  R.setState(g);
+}
+
+function tick(){
+  const R=RR; if(!R || R.isBot) return; const g=R.state; if(!g || R.ended && g.phase!=="play") return;
+  if(g.phase==="play"){
+    const left=leftMs(R,g), started=Date.now()-startOf(R,g)>=INTRO;
+    const s=document.getElementById("ishSecs"), b=document.getElementById("ishBar");
+    if(s) s.textContent = started ? Math.max(0,Math.ceil(left/1000))+" sn" : "Hazır ol…";
+    if(b){ b.firstChild.style.width = started ? Math.max(0,Math.min(100,left/(g.dur*10)))+"%" : "100%"; b.classList.toggle("low", started && left<10000); }
+    if(started && left<10000 && L.warned!==g.id){ L.warned=g.id; R.buzz(80); }
+    document.querySelectorAll(".frm input").forEach(i=>{ if(i.disabled && started){ i.disabled=false; i.placeholder=g.letter+"…"; } });
+    if(R.isHost && left<=0) stopNow(R, "time");
+  } else if(g.phase==="review" && !R.isHost && !g.ans.guest && Date.now()-L.sentAt>2500){
+    L.sentAt=Date.now(); R.act({ t:"ans", a: vals(R,g).map(clip) });
+  }
+}
+setInterval(tick, 500);
+
+function buildPlay(R, root, g){
+  root.innerHTML="";
+  const me=R.role;
+  const tb=el("div","turn me"); tb.id="ishTurn"; tb.textContent="Harfi gelen kelimeleri yaz!"; root.appendChild(tb);
+  const hd=el("div","card head");
+  const lt=el("div","letter roll", g.letter); hd.appendChild(lt);
+  const hi=el("div","hinfo"); hi.appendChild(el("div","tur","Tur "+g.tur+"/"+g.turs));
+  const bg=el("div","big"); bg.append(document.createTextNode("Süre: ")); const sc=el("span","secs","…"); sc.id="ishSecs"; bg.appendChild(sc); hi.appendChild(bg);
+  const bar=el("div","bar"); bar.id="ishBar"; bar.appendChild(el("i")); hi.appendChild(bar); hd.appendChild(hi); root.appendChild(hd);
+  const since=Date.now()-startOf(R,g);
+  if(since<1700){ let k=0; clearInterval(L.rollT); L.rollT=setInterval(()=>{ lt.textContent=LETTERS[(k++*7)%LETTERS.length];
+      if(Date.now()-startOf(R,g)>=1700){ clearInterval(L.rollT); lt.textContent=g.letter; lt.className="letter land"; R.buzz(40); } }, 90); }
+  else lt.className="letter";
+  const fr=el("div","card frm"); const v=vals(R,g); const started=since>=INTRO;
+  CATS.slice(0,g.nc).forEach(([c,ic],i)=>{
+    const f=el("div","fld"); f.appendChild(el("span","cl",ic+" "+c));
+    const inp=el("input"); inp.value=v[i]||""; inp.maxLength=24; inp.disabled=!started;
+    inp.setAttribute("autocomplete","off"); inp.setAttribute("autocorrect","off"); inp.setAttribute("autocapitalize","words"); inp.spellcheck=false;
+    inp.placeholder=started ? g.letter+"…" : "";
+    const mark=()=>{ inp.className = !up(inp.value) ? "" : starts(inp.value,g.letter) ? "okk" : "bad"; };
+    mark();
+    inp.oninput=()=>{ const a=vals(R,g); a[i]=inp.value; R.store.set("v_"+g.id, a); mark();
+      const n=a.filter(x=>up(x)).length; if(n!==L.lastCnt){ L.lastCnt=n; R.lossy({ t:"cnt", id:g.id, n }); } };
+    inp.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); const nx=fr.querySelectorAll("input")[i+1]; if(nx) nx.focus(); else inp.blur(); } };
+    f.appendChild(inp); fr.appendChild(f);
+  });
+  root.appendChild(fr);
+  const bt=el("button","btn","✋ Bitti!");
+  bt.onclick=()=>{ const g2=R.state; if(!g2 || g2.phase!=="play") return;
+    if(Date.now()-startOf(R,g2)<INTRO) return;
+    const a=vals(R,g2); if(a.some(x=>!up(x))){ R.toast("Önce bütün kutuları doldur"); return; }
+    R.act(R.isHost ? { t:"stop" } : { t:"stop", a:a.map(clip) }); };
+  root.appendChild(bt);
+  const op=el("p","opp"); op.id="ishOpp"; root.appendChild(op);
+  updOpp(R, g);
+}
+function updOpp(R, g){
+  const o=document.getElementById("ishOpp"); if(!o) return;
+  const n=L.oppCnt[g.id]; o.innerHTML="";
+  o.append(el("b",null,R.oppName), document.createTextNode(n==null ? " yazıyor… ✍️" : " "+n+"/"+g.nc+" kutuyu doldurdu ✍️"));
+}
+
+function buildReview(R, root, g){
+  root.innerHTML="";
+  const me=R.role, op=other(me), over=g.phase==="over";
+  const both=g.ans.host && g.ans.guest;
+  const who = g.stop==="time" ? "⏰ Süre doldu!" : g.stop===me ? "✋ Bitirdin!" : "✋ "+R.oppName+" bitirdi!";
+  let tt, cls="them";
+  if(over) tt="Oyun bitti";
+  else if(!both) tt=who+" Cevaplar toplanıyor…";
+  else if(!g.ok[me]){ cls="me"; tt="Kontrol et ve onayla"; }
+  else tt=R.oppName+" kontrol ediyor…";
+  root.appendChild(el("div","turn "+cls, tt));
+  const hd=el("div","card head"); hd.appendChild(el("div","letter",g.letter));
+  const hi=el("div","hinfo"); hi.appendChild(el("div","tur","Tur "+g.tur+"/"+g.turs)); hi.appendChild(el("div","big", over ? "Son tur sonucu" : who)); hd.appendChild(hi);
+  root.appendChild(hd);
+  if(!both){ const w=el("div","card wait"); w.appendChild(el("div","pen","📝")); w.appendChild(el("p","sub",R.oppName+" cevaplarını gönderiyor…")).style.margin="10px 0 0"; root.appendChild(w); return; }
+  const P=points(g);
+  const c=el("div","card rv");
+  const h=el("div","row2 hdr"); h.append(el("span"), el("span","who "+me,"Sen"), el("span","who "+op,R.oppName)); c.appendChild(h);
+  const canRej = !over && !g.ok[me];
+  CATS.slice(0,g.nc).forEach(([cn,ic],i)=>{
+    const r=el("div","row2"); r.appendChild(el("div","cat",ic+" "+cn));
+    for(const w of [me,op]){
+      const a=g.ans[w][i]||"", okStart=starts(a,g.letter), rej=g.rej[w][i];
+      const b=el("div","ans "+(w===me?"me":"them")+" p"+P[w][i]+(a?"":" empty")+(rej?" rej":""));
+      b.appendChild(el("span","w", a || "boş"));
+      b.appendChild(el("span","p", (a && !okStart) ? "harf ✗" : rej ? "✗ 0" : "+"+P[w][i]));
+      if(w===op && canRej && a && okStart){ b.classList.add("tap"); b.onclick=()=>R.act({ t:"rej", i }); }
+      r.appendChild(b);
+    }
+    c.appendChild(r);
+  });
+  if(canRej) c.appendChild(el("p","note","Yanlış bulduğun cevaba dokun, reddedilsin (tekrar dokununca geri alır). Aynı cevap 5, farklı cevap 10 puan."));
+  root.appendChild(c);
+  const t=el("div","card totals");
+  for(const w of [me,op]){ const d=el("div"); d.appendChild(el("span","who "+w, w===me?"Sen":R.oppName));
+    const before=sum(g.pts[w]) - (over ? sum(P[w]) : 0);
+    d.appendChild(el("b",null,String(before+sum(P[w])))); d.appendChild(el("small",null,"bu tur +"+sum(P[w]))); t.appendChild(d); }
+  root.appendChild(t);
+  if(!over){
+    const b=el("button","btn", g.ok[me] ? R.oppName+" bekleniyor…" : g.tur<g.turs ? "Onayla, sonraki tur ➜" : "Onayla, sonucu gör 🏁");
+    b.disabled=!!g.ok[me]; b.onclick=()=>R.act({ t:"ok" }); root.appendChild(b);
+    if(g.ok[op] && !g.ok[me]) root.appendChild(el("p","note",R.oppName+" onayladı."));
+  }
+}
+
+Room.mount({
+  id: "ish",
+  title: "İsim Şehir Hayvan",
+  icon: "📝",
+  tagline: "Harf gelsin, kalemler hazır! Aynı anda yaz, puanları topla.",
+  rules: [
+    "Her turda rastgele bir harf gelir; her kategoriye o harfle başlayan bir kelime yazarsınız.",
+    "Hepsini dolduran \"Bitti!\" diyebilir; o an ikinizin de yazması durur. Süre dolunca da tur biter.",
+    "Sonra cevaplar karşılıklı görünür; rakibinin yanlış cevabına dokunarak reddedebilirsin.",
+    "Farklı doğru cevap 10, aynı cevap 5 puan; boş, yanlış harfli ya da reddedilen cevap 0 puan.",
+    "Turların sonunda en çok puanı toplayan kazanır."
+  ],
+  setup: [
+    { key:"cats", label:"Kategoriler", choices:[[5,"5 (İsim…Eşya)"],[6,"6 (+Ülke)"]], def:5 },
+    { key:"turs", label:"Tur sayısı", choices:[[3,"3 tur"],[5,"5 tur"]], def:3 },
+    { key:"dur", label:"Süre", choices:[[60,"60 sn"],[90,"90 sn"]], def:90 }
+  ],
+  init(R){
+    const s=R.settings, prev=R.state;
+    return newTur({ nc: s.cats===6?6:5, turs: s.turs===5?5:3, dur: s.dur===60?60:90, tur:0, used:[], pts:{host:[],guest:[]},
+      score: prev && prev.score || {host:0,guest:0} });
+  },
+  onRound(){ L.built=null; L.sentAt=0; L.lastCnt=-1; },
+  turnOf(g){ return null; },
+  onAction(R, by, a){
+    const g0=R.state; if(!a || !g0) return;
+    if(a.t==="stop"){ if(g0.phase==="play") stopNow(R, by, a.a); return; }
+    if(a.t==="time"){ if(by==="host" && g0.phase==="play") stopNow(R, "time"); return; }
+    if(g0.phase!=="review") return;
+    const g=clone(g0);
+    if(a.t==="ans"){ if(g.ans[by] || !Array.isArray(a.a)) return; g.ans[by]=a.a.slice(0,g.nc).map(clip).concat(Array(g.nc).fill("")).slice(0,g.nc); R.setState(g); return; }
+    if(!g.ans.host || !g.ans.guest) return;
+    if(a.t==="rej"){
+      const i=a.i, t=other(by); if(g.ok[by] || !Number.isInteger(i) || i<0 || i>=g.nc || !starts(g.ans[t][i], g.letter)) return;
+      g.rej[t][i] = g.rej[t][i] ? 0 : 1; R.setState(g); return;
+    }
+    if(a.t==="ok"){
+      if(g.ok[by]) return; g.ok[by]=1;
+      if(g.ok.host && g.ok.guest){
+        const P=points(g); g.pts.host.push(sum(P.host)); g.pts.guest.push(sum(P.guest));
+        if(g.tur>=g.turs){
+          g.phase="over"; const h=sum(g.pts.host), q=sum(g.pts.guest);
+          const win = h>q ? "host" : q>h ? "guest" : null; if(win) g.score[win]++;
+          R.setState(g);
+          R.end({ winner:win, text:"Toplam: "+R.nameOf("host")+" "+h+" – "+q+" "+R.nameOf("guest")+" · Maç skoru "+g.score.host+"–"+g.score.guest });
+          return;
+        }
+        newTur(g);
+      }
+      R.setState(g);
+    }
+  },
+  onMessage(R, from, d){
+    if(d && d.t==="cnt" && typeof d.n==="number"){ L.oppCnt[d.id]=d.n; const g=R.state; if(g && g.id===d.id) updOpp(R, g); }
+  },
+  bot(R){
+    RR=R; const g=R.state; if(!g) return null;
+    const lvl=R.botLevel, now=Date.now();
+    let plan=R.store.get("plan_"+g.id, null);
+    if(!plan){
+      const blank = lvl==="kolay" ? .4 : lvl==="orta" ? .15 : 0;
+      const a=CATS.slice(0,g.nc).map((c,i)=>{ const l=BOTW[i][g.letter]||[]; return l.length && Math.random()>=blank ? rnd(l) : ""; });
+      const fr = lvl==="kolay" ? 2 : lvl==="zor" ? .5+Math.random()*.2 : .8+Math.random()*.12;
+      plan={ a, start:now, fin: now+INTRO+g.dur*1000*fr };
+      R.store.set("plan_"+g.id, plan);
+    }
+    if(g.phase==="play"){
+      const filled=plan.a.filter(Boolean).length;
+      const prog=Math.max(0, Math.min(1, (now-plan.start-INTRO)/(plan.fin-plan.start-INTRO)));
+      const n=Math.min(filled, Math.floor(prog*filled+.3));
+      if(n!==R.store.get("cnt_"+g.id, -1)){ R.store.set("cnt_"+g.id, n); R.lossy({ t:"cnt", id:g.id, n }); }
+      if(now>=plan.fin && filled===g.nc) return { t:"stop", a:plan.a };
+      return null;
+    }
+    if(g.phase==="review"){
+      if(!g.ans.guest) return { t:"ans", a:plan.a };
+      if(g.ans.host && !g.ok.guest){
+        let at=R.store.get("okat_"+g.id, 0); if(!at){ at=now+2500+Math.random()*2500; R.store.set("okat_"+g.id, at); }
+        if(now>=at) return { t:"ok" };
+      }
+    }
+    return null;
+  },
+  render(R, root){
+    RR=R; const g=R.state; if(!g) return;
+    const key=R.round+":"+g.id+":"+g.phase;
+    if(g.phase==="play"){
+      if(L.built!==key){ L.built=key; buildPlay(R, root, g); }
+      else updOpp(R, g);
+      tick(); return;
+    }
+    L.built=key;
+    buildReview(R, root, g);
+    if(g.phase==="review" && !R.isHost && !g.ans.guest) tick();
+  }
+});
+})();
+</script>
+</body>
+</html>
